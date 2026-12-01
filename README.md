@@ -41,6 +41,7 @@ Requirements:
 ```sh
 scripts/dev.sh   # generate project, build, install to /Applications, launch
 scripts/logs.sh  # tail logs of the app and the Camera Extension
+scripts/test-web.sh  # test the tracking solvers (web-src) with Node
 ```
 
 `vutusi.xcodeproj` is generated from `project.yml`; edit `project.yml` instead.
