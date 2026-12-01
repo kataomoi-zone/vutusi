@@ -1,5 +1,5 @@
 import { solveArmDirect, clampArmRotation } from '../math/arm-solver'
-import type { Vector3 } from '../math/vector'
+import { length, sub, type Vector3 } from '../math/vector'
 
 export interface PoseLandmark {
   x: number
@@ -33,6 +33,20 @@ const RIGHT_ELBOW = 14
 const LEFT_WRIST = 15
 const RIGHT_WRIST = 16
 const VISIBILITY_THRESHOLD = 0.5
+
+// Only the wrist's visibility decides whether an arm is solved. With a hand raised
+// to the face at desk distance, the elbow is usually below the image and reads as
+// not visible, while the wrist in view keeps the elbow's guess near the truth.
+// solveHolistic decides which wrists to trust in the first place.
+
+// The shoulder lets the upper arm swing only about 50° behind the body's plane, and
+// a seated user hardly goes that far: even hands clasped behind the head keep the
+// elbows out to the sides. An upper arm reaching further back is a misread of the
+// normalized z, which is noisy, so such an arm counts as undetected too. 60° leaves
+// that noise a margin over the anatomical limit.
+// LIMITATION: one angle for every direction; a per-direction range of motion if
+// raised or lowered arms prove to need different limits.
+const MAX_UPPER_ARM_BACK = Math.PI / 3
 
 // The shoulder landmarks also shift when the head turns or a hand rises. No
 // shoulder-only formula separates that from a real torso turn, so the gain
@@ -71,16 +85,19 @@ function solveArm(
   wrist: PoseLandmark,
   isLeft: boolean
 ): ArmResult | null {
-  if (
-    (elbow.visibility ?? 0) < VISIBILITY_THRESHOLD ||
-    (wrist.visibility ?? 0) < VISIBILITY_THRESHOLD
-  ) {
+  if ((wrist.visibility ?? 0) < VISIBILITY_THRESHOLD) {
     return null
   }
 
   const shoulderVRM = toSolverSpace(shoulder)
   const elbowVRM = toSolverSpace(elbow)
   const wristVRM = toSolverSpace(wrist)
+
+  // The avatar faces -Z, so behind it is +Z.
+  const upper = sub(elbowVRM, shoulderVRM)
+  if (upper.z > length(upper) * Math.sin(MAX_UPPER_ARM_BACK)) {
+    return null
+  }
 
   const result = clampArmRotation(solveArmDirect({
     shoulder: shoulderVRM,
