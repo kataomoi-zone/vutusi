@@ -285,7 +285,7 @@ final class AvatarRenderer {
 private struct TrackingStats {
     private var start = ContinuousClock.now
     private var results = 0
-    private var face = 0, pose = 0, left = 0, right = 0
+    private var face = 0, pose = 0, leftHand = 0, rightHand = 0, leftArm = 0, rightArm = 0
     private var totalsMs: [Double] = []
     private var ranges: [String: [Float]] = [:]
 
@@ -298,8 +298,10 @@ private struct TrackingStats {
         results += 1
         if result.face != nil { face += 1 }
         if result.pose != nil { pose += 1 }
-        if result.leftHand != nil { left += 1 }
-        if result.rightHand != nil { right += 1 }
+        if result.leftHand != nil { leftHand += 1 }
+        if result.rightHand != nil { rightHand += 1 }
+        if result.pose?.leftArm != nil { leftArm += 1 }
+        if result.pose?.rightArm != nil { rightArm += 1 }
         flushIfDue()
     }
 
@@ -311,7 +313,7 @@ private struct TrackingStats {
         let elapsed = ContinuousClock.now - start
         guard elapsed >= .seconds(5) else { return }
         let rate = String(format: "%.1f", Double(results) / (elapsed / .seconds(1)))
-        let detected = [face, pose, left, right].map { $0 * 100 / results }
+        let detected = [face, pose, leftHand, rightHand, leftArm, rightArm].map { $0 * 100 / results }
         let sorted = totalsMs.sorted()
         let median = sorted.isEmpty ? 0 : Int(sorted[sorted.count / 2])
         let p95 = sorted.isEmpty ? 0 : Int(sorted[sorted.count * 95 / 100])
@@ -323,7 +325,7 @@ private struct TrackingStats {
         }.joined(separator: ", ")
         logger.info("""
             tracking \(rate, privacy: .public)/s, detected face \(detected[0])% pose \(detected[1])% \
-            left \(detected[2])% right \(detected[3])%, latency median \(median) ms p95 \(p95) ms; \
+            hand left \(detected[2])% right \(detected[3])% arm left \(detected[4])% right \(detected[5])%, latency median \(median) ms p95 \(p95) ms; \
             \(metrics, privacy: .public)
             """)
         self = TrackingStats()
