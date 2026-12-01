@@ -1,5 +1,22 @@
 <!doctype html>
 <meta charset="utf-8">
 <title>vutusi tracking</title>
-<video id="video" playsinline muted width="160" height="120"></video>
+<style>
+  body { margin: 0; background: #000; overflow: hidden; }
+  /* Both fill the window the same way, so the landmarks line up with the image.
+     Mirrored like a video app's self view. */
+  video, canvas {
+    position: absolute; inset: 0; width: 100vw; height: 100vh;
+    object-fit: contain; transform: scaleX(-1);
+  }
+  #hud {
+    position: absolute; left: 8px; bottom: 8px; margin: 0;
+    font: 12px/1.4 ui-monospace, monospace; color: #fff; background: rgb(0 0 0 / 0.6);
+    padding: 4px 8px; border-radius: 4px; white-space: pre;
+  }
+  #hud:empty { display: none; }
+</style>
+<video id="video" playsinline muted></video>
+<canvas id="overlay"></canvas>
+<pre id="hud"></pre>
 <script type="module" src="main.js"></script>

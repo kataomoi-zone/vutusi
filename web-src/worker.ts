@@ -79,7 +79,14 @@ self.onmessage = (e: MessageEvent<{ bitmap: ImageBitmap; timestamp: number }>) =
     } catch (err) {
       self.postMessage({ type: 'error', message: `face metrics: ${err}` })
     }
-    self.postMessage({ type: 'result', result, faceMetrics: metrics, timestamp })
+    // The raw landmarks are drawn over the camera view (main.js) and go no further.
+    const landmarks = {
+      face: r.faceLandmarks[0] ?? [],
+      pose: r.poseLandmarks[0] ?? [],
+      leftHand: r.leftHandLandmarks[0] ?? [],
+      rightHand: r.rightHandLandmarks[0] ?? [],
+    }
+    self.postMessage({ type: 'result', result, faceMetrics: metrics, landmarks, timestamp })
   } catch (err) {
     self.postMessage({ type: 'error', message: `detect: ${err}`, timestamp })
   } finally {

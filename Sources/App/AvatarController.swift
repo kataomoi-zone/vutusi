@@ -25,6 +25,11 @@ final class AvatarController {
     /// result arrives. Camera permission is reported by `cameraAccessDenied` instead.
     private(set) var trackingError: String?
 
+    /// The camera view, to see what tracking detects; not kept across launches.
+    var showsCameraView = false {
+        didSet { tracker?.setVisible(showsCameraView) }
+    }
+
     /// The models in the library.
     private(set) var models: [String] = []
 
@@ -194,6 +199,7 @@ final class AvatarController {
             if self?.trackingError != nil { self?.trackingError = nil }
         }
         tracker?.cameraName = cameraName
+        tracker?.onHide = { [weak self] in self?.showsCameraView = false }
         tracker?.onError = { [weak self] message in
             self?.trackingError = message.split(separator: "\n").first.map(String.init) ?? message
             self?.refreshCameraAccess()

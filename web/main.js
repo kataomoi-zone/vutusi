@@ -1,4 +1,5 @@
-// Runs in an invisible WKWebView (WebTracker.swift). Captures the camera, feeds one
+// Runs in a WKWebView that is invisible unless the camera view is shown
+// (WebTracker.swift). Captures the camera, feeds one
 // frame at a time to the worker, and hands each result to Swift as a JSON string.
 // Swift calls vutusi.start() / vutusi.stop() as the camera becomes needed or not.
 
@@ -25,10 +26,77 @@ worker.onmessage = (e) => {
     busy = false
     // Capture to result, on the page's clock; Swift adds its own part.
     post({ type: 'result', result: msg.result, faceMetrics: msg.faceMetrics, jsLatencyMs: performance.now() - msg.timestamp })
+    if (overlay) draw(msg.landmarks, msg.result)
   } else {
     busy = false
     post(msg)
   }
+}
+
+// The camera view (WebTracker.setVisible): MediaPipe's landmarks over the image, and
+// what the solvers made of the arms, to tell a misread from a bad solve.
+const canvas = document.getElementById('overlay')
+const ctx = canvas.getContext('2d')
+const hud = document.getElementById('hud')
+let overlay = false
+// The subject's left (pose 11/13/15, leftHand) and right.
+const LEFT_COLOR = '#ff9f1c'
+const RIGHT_COLOR = '#2ec4f1'
+const POSE_CHAINS = [[[11, 13, 15], LEFT_COLOR], [[12, 14, 16], RIGHT_COLOR], [[23, 11, 12, 24, 23], '#ffffff']]
+const HAND_CHAINS = [[0, 1, 2, 3, 4], [0, 5, 6, 7, 8], [0, 9, 10, 11, 12], [0, 13, 14, 15, 16], [0, 17, 18, 19, 20]]
+// Below this the pose solver ignores the point (VISIBILITY_THRESHOLD in pose-solver.ts).
+const VISIBLE = 0.5
+
+function clearOverlay() {
+  ctx.clearRect(0, 0, canvas.width, canvas.height)
+  hud.textContent = ''
+}
+
+function draw(landmarks, result) {
+  const w = video.videoWidth
+  const h = video.videoHeight
+  if (canvas.width !== w) canvas.width = w
+  if (canvas.height !== h) canvas.height = h
+  ctx.clearRect(0, 0, w, h)
+  const line = (points, color) => {
+    ctx.strokeStyle = color
+    ctx.beginPath()
+    points.forEach((p, i) => (i ? ctx.lineTo(p.x * w, p.y * h) : ctx.moveTo(p.x * w, p.y * h)))
+    ctx.stroke()
+  }
+  const dot = (p, color, r) => {
+    ctx.fillStyle = color
+    ctx.beginPath()
+    ctx.arc(p.x * w, p.y * h, r, 0, 2 * Math.PI)
+    ctx.fill()
+  }
+
+  for (const p of landmarks.face) dot(p, 'rgb(255 255 255 / 0.4)', 1)
+  ctx.lineWidth = 2
+  for (const [hand, color] of [[landmarks.leftHand, LEFT_COLOR], [landmarks.rightHand, RIGHT_COLOR]]) {
+    if (hand.length) HAND_CHAINS.forEach((chain) => line(chain.map((i) => hand[i]), color))
+  }
+  const pose = landmarks.pose
+  if (pose.length) {
+    ctx.lineWidth = 4
+    for (const [chain, color] of POSE_CHAINS) {
+      line(chain.map((i) => pose[i]), color)
+      // Faded where the solver would not trust the point.
+      for (const i of chain) dot(pose[i], (pose[i].visibility ?? 0) < VISIBLE ? '#666666' : color, 6)
+    }
+  }
+
+  // The pose model's own wrist. The solver uses the hand's instead, and leaves the arm
+  // off without a hand (holistic-solver.ts).
+  const wrist = (i) => {
+    const p = pose[i]
+    return p ? `pose wrist vis ${(p.visibility ?? 0).toFixed(2)} at (${p.x.toFixed(2)}, ${p.y.toFixed(2)})` : 'no pose'
+  }
+  const on = (v) => (v ? 'on ' : 'off')
+  hud.textContent = [
+    `left  arm ${on(result.pose?.leftArm)} hand ${on(result.leftHand)} ${wrist(15)}`,
+    `right arm ${on(result.pose?.rightArm)} hand ${on(result.rightHand)} ${wrist(16)}`,
+  ].join('\n')
 }
 
 function tick() {
@@ -117,7 +185,13 @@ window.vutusi = {
     video.srcObject?.getTracks().forEach((t) => t.stop())
     video.srcObject = null
     busy = false
+    // The last frame's landmarks would stay over a black or another camera's image.
+    clearOverlay()
     post({ type: 'camera', on: false })
+  },
+  setOverlay(on) {
+    overlay = on
+    if (!on) clearOverlay()
   },
   async setCamera(name) {
     preferredCamera = name

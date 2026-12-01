@@ -4,18 +4,24 @@ import os
 
 private let logger = Logger(subsystem: logSubsystem, category: "WebTracker")
 
-/// Runs the tracking page (web/) in a WKWebView nobody sees, and hands each solver
-/// result to `onResult`.
+/// Runs the tracking page (web/) in a WKWebView, and hands each solver result to
+/// `onResult`. The same page doubles as the camera view (`setVisible`): the camera image
+/// with the detected landmarks drawn over it.
 ///
 /// The page must count as visible: in a web view without a window, or in a window off
-/// screen, WebKit never resolves getUserMedia and throttles timers. So the web
-/// view sits in a window that is on screen but fully transparent and click-through.
+/// screen, WebKit never resolves getUserMedia and throttles timers. So while hidden the
+/// web view sits in a window that is on screen but fully transparent and click-through,
+/// and closing the camera view only turns the window back into that.
 @MainActor
-final class WebTracker: NSObject, WKScriptMessageHandler, WKUIDelegate, WKNavigationDelegate {
+final class WebTracker: NSObject, WKScriptMessageHandler, WKUIDelegate, WKNavigationDelegate, NSWindowDelegate {
     private let webView: WKWebView
     private let window: NSWindow
+    private static let hiddenSize = NSSize(width: 160, height: 120)
     private var loaded = false
     private var wantsRunning = false
+    private var isVisible = false
+    /// Called when the camera view's close button hides it.
+    var onHide: (() -> Void)?
     /// Called with the page's message when tracking fails: the camera does not open or
     /// goes away, or the worker fails to start or to read a frame.
     var onError: ((String) -> Void)?
@@ -29,7 +35,7 @@ final class WebTracker: NSObject, WKScriptMessageHandler, WKUIDelegate, WKNaviga
         self.onResult = onResult
         let configuration = WKWebViewConfiguration()
         configuration.setURLSchemeHandler(BundleSchemeHandler(), forURLScheme: "vutusi")
-        let frame = NSRect(x: 0, y: 0, width: 160, height: 120)
+        let frame = NSRect(origin: .zero, size: Self.hiddenSize)
         webView = WKWebView(frame: frame, configuration: configuration)
         window = NSWindow(contentRect: frame, styleMask: [.borderless], backing: .buffered, defer: false)
         super.init()
@@ -42,18 +48,21 @@ final class WebTracker: NSObject, WKScriptMessageHandler, WKUIDelegate, WKNaviga
         #endif
 
         window.contentView = webView
-        window.alphaValue = 0
-        window.ignoresMouseEvents = true
-        window.level = .statusBar
+        window.delegate = self
+        window.isReleasedWhenClosed = false
+        window.title = "Vutusi Tracking"
         window.collectionBehavior = [.canJoinAllSpaces, .stationary, .fullScreenAuxiliary, .ignoresCycle]
-        placeWindow()
+        hideWindow()
         window.orderFrontRegardless()
         // A display that is unplugged or rearranged can leave the window off every screen,
         // where the page no longer counts as visible.
         NotificationCenter.default.addObserver(
             forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main
         ) { [weak self] _ in
-            MainActor.assumeIsolated { self?.placeWindow() }
+            MainActor.assumeIsolated {
+                guard let self, !self.isVisible else { return }
+                self.placeWindow()
+            }
         }
 
         webView.load(URLRequest(url: URL(string: "vutusi://app/index.html")!))
@@ -66,8 +75,50 @@ final class WebTracker: NSObject, WKScriptMessageHandler, WKUIDelegate, WKNaviga
         webView.evaluateJavaScript(running ? "vutusi.start()" : "vutusi.stop()")
     }
 
+    /// Shows or hides the camera view, a window the user can move, resize and close.
+    func setVisible(_ visible: Bool) {
+        guard visible != isVisible else { return }
+        isVisible = visible
+        if visible {
+            window.styleMask = [.titled, .closable, .resizable]
+            window.alphaValue = 1
+            window.ignoresMouseEvents = false
+            window.level = .floating
+            window.setContentSize(NSSize(width: 640, height: 480))
+            window.center()
+        } else {
+            // A borderless window cannot become key, yet one that already is stays key, and
+            // keystrokes would go to the invisible page.
+            if window.isKeyWindow {
+                NSApp.windows.first { $0 !== window && $0.isVisible && $0.canBecomeKey }?.makeKey()
+            }
+            hideWindow()
+        }
+        sendOverlay()
+    }
+
+    private func hideWindow() {
+        window.styleMask = [.borderless]
+        window.alphaValue = 0
+        window.ignoresMouseEvents = true
+        window.level = .statusBar
+        window.setContentSize(Self.hiddenSize)
+        placeWindow()
+    }
+
     private func placeWindow() {
         window.setFrameOrigin(NSScreen.main?.visibleFrame.origin ?? .zero)
+    }
+
+    private func sendOverlay() {
+        guard loaded else { return }
+        webView.evaluateJavaScript("vutusi.setOverlay(\(isVisible))")
+    }
+
+    func windowShouldClose(_ sender: NSWindow) -> Bool {
+        setVisible(false)
+        onHide?()
+        return false
     }
 
     private func sendCameraName() {
@@ -88,6 +139,7 @@ final class WebTracker: NSObject, WKScriptMessageHandler, WKUIDelegate, WKNaviga
         case "loaded":
             loaded = true
             sendCameraName()
+            sendOverlay()
             setRunning(wantsRunning)
         case "error":
             logger.error("page: \(message.message ?? body, privacy: .public)")

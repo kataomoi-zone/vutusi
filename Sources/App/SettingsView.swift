@@ -19,11 +19,19 @@ struct SettingsView: View {
                 .frame(width: 640, height: 360)
                 .clipShape(RoundedRectangle(cornerRadius: 8))
                 .overlay(alignment: .bottomTrailing) {
-                    Toggle(isOn: $mirrorPreview) {
-                        Image(systemName: "arrow.left.and.right.righttriangle.left.righttriangle.right")
+                    HStack {
+                        Toggle(isOn: $avatar.showsCameraView) {
+                            Image(systemName: "camera.viewfinder")
+                        }
+                        .help("Show the camera with what tracking detects")
+                        // No tracker when the renderer failed to start.
+                        .disabled(avatar.tracker == nil)
+                        Toggle(isOn: $mirrorPreview) {
+                            Image(systemName: "arrow.left.and.right.righttriangle.left.righttriangle.right")
+                        }
+                        .help("Mirror the preview (video apps are not affected)")
                     }
                     .toggleStyle(.button)
-                    .help("Mirror the preview (video apps are not affected)")
                     .padding(8)
                 }
                 .padding(20)
@@ -37,7 +45,11 @@ struct SettingsView: View {
             // Tracking and rendering run while the preview shows, and stop when it closes.
             runtime.isPreviewOpen = true
         }
-        .onDisappear { runtime.isPreviewOpen = false }
+        .onDisappear {
+            runtime.isPreviewOpen = false
+            // Without the preview the camera may stop, which would leave the view black.
+            avatar.showsCameraView = false
+        }
     }
 
     private var form: some View {
