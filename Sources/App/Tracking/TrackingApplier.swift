@@ -26,6 +26,13 @@ final class TrackingApplier {
     var smoothing = defaultSmoothing
     /// Parts left out are eased to rest instead of following the camera.
     var trackedParts = Set(TrackingPart.allCases)
+    /// The head turn that reads as facing front: a camera above, below or beside the
+    /// screen sees a user who faces it turned by this much. Roll is not used, since a
+    /// camera rarely sits tilted.
+    /// LIMITATION: subtracting Euler angles is exact only for one axis at a time; compose
+    /// quaternions if a camera far off in both pitch and yaw turns the head wrongly.
+    var headOffset = PitchYawRoll(pitch: 0, yaw: 0, roll: 0)
+    private var seesFace = false
 
     private let model: VRMEntity
     private let facesNegativeZ: Bool
@@ -54,6 +61,13 @@ final class TrackingApplier {
     func update(_ result: HolisticResult, faceMetrics: [String: Float] = [:]) {
         var result = result
         var faceMetrics = faceMetrics
+        seesFace = result.face != nil && trackedParts.contains(.face)
+        // Kept apart from the head's own filter, which follows the offset and eases to rest
+        // without a face, so the reading does not depend on either.
+        if seesFace, let head = result.face?.head { _ = smooth("detectedHead", head.euler) }
+        // Before the face may be replaced by its rest, which stays straight ahead.
+        result.face?.head.pitch -= headOffset.pitch
+        result.face?.head.yaw -= headOffset.yaw
         if !trackedParts.contains(.face) {
             result.face = .rest
             faceMetrics = [:]
@@ -88,6 +102,13 @@ final class TrackingApplier {
     }
 
     // MARK: Face
+
+    /// The head turn the camera reads now, smoothed and before `headOffset`; nil while no
+    /// face is detected.
+    var detectedHead: PitchYawRoll? {
+        guard seesFace, let pitch = filters["detectedHead_x"], let yaw = filters["detectedHead_y"] else { return nil }
+        return PitchYawRoll(pitch: pitch, yaw: yaw, roll: 0)
+    }
 
     private func applyFace(_ face: FaceResult, metrics: [String: Float]) {
         setBone(.head, smooth("head", face.head.euler))

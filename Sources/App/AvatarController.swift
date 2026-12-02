@@ -69,6 +69,24 @@ final class AvatarController {
         }
     }
 
+    /// Corrects the head for a camera above, below or beside the screen; see
+    /// TrackingApplier.headOffset. Kept as [pitch, yaw].
+    var headOffset: PitchYawRoll = {
+        let v = UserDefaults.standard.array(forKey: "headOffset") as? [Float] ?? []
+        return PitchYawRoll(pitch: v.count == 2 ? v[0] : 0, yaw: v.count == 2 ? v[1] : 0, roll: 0)
+    }() {
+        didSet {
+            UserDefaults.standard.set([headOffset.pitch, headOffset.yaw], forKey: "headOffset")
+            renderer?.headOffset = headOffset
+        }
+    }
+
+    /// Takes the head turn the camera reads now as facing front. Nothing changes without
+    /// a face in view.
+    func setCurrentHeadAsFront() {
+        if let head = renderer?.detectedHead { headOffset = head }
+    }
+
     var light: Light = {
         let defaults = UserDefaults.standard
         var light = Light()
@@ -124,6 +142,7 @@ final class AvatarController {
         cameraName = ""
         smoothing = TrackingApplier.defaultSmoothing
         trackedParts = Set(TrackingPart.allCases)
+        headOffset = PitchYawRoll(pitch: 0, yaw: 0, roll: 0)
         framing = Framing()
         light = Light()
         removeBackgroundImage()
@@ -207,6 +226,7 @@ final class AvatarController {
         refreshCameraAccess()
         renderer?.smoothing = smoothing
         renderer?.trackedParts = trackedParts
+        renderer?.headOffset = headOffset
         renderer?.framing = framing
         renderer?.light = light
         applyBackground()

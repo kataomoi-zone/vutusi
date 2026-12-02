@@ -48,6 +48,12 @@ final class AvatarRenderer {
     var trackedParts = Set(TrackingPart.allCases) {
         didSet { applier?.trackedParts = trackedParts }
     }
+    /// See TrackingApplier.headOffset.
+    var headOffset = PitchYawRoll(pitch: 0, yaw: 0, roll: 0) {
+        didSet { applier?.headOffset = headOffset }
+    }
+    /// See TrackingApplier.detectedHead.
+    var detectedHead: PitchYawRoll? { applier?.detectedHead }
     private var stats = TrackingStats()
     /// The newest tracking result not yet rendered: when it arrived, and the page's latency.
     private var unrenderedResult: (arrived: ContinuousClock.Instant, pageMs: Double)?
@@ -122,6 +128,7 @@ final class AvatarRenderer {
         applier = TrackingApplier(model: model)
         applier?.smoothing = smoothing
         applier?.trackedParts = trackedParts
+        applier?.headOffset = headOffset
         frame(model)
         logger.info("loaded \(url.lastPathComponent, privacy: .public)")
     }
