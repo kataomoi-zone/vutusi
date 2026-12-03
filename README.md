@@ -1,6 +1,7 @@
-# Vutusi
-
-<img src="Resources/Icon/icon-animated.svg" alt="Vutusi icon" width="128">
+<div align="center">
+  <img src="Resources/Icon/icon-animated.svg" alt="Vutusi icon" width="128">
+  <h1>Vutusi</h1>
+</div>
 
 A macOS menu bar app that exposes a VRM avatar as a virtual camera (`Vutusi Camera`) for Google Meet, Slack and other video apps.
 
