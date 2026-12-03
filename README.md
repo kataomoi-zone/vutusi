@@ -14,9 +14,17 @@ Requires macOS 15 or later. The face, body and hand tracking runs [animovi](http
 3. From the menu bar icon, choose Add Model… and pick a `.vrm` file.
 4. Choose `Vutusi Camera` as the camera in Google Meet, Slack, or another video app, and allow camera access when macOS asks.
 
-An update sometimes replaces the camera extension. If `Vutusi Camera` is missing afterwards, quit and reopen the video app.
-
 Settings… in the menu bar opens a live preview with the tracking, framing, light and background settings.
+
+## Troubleshooting
+
+**`Vutusi Camera` is missing from the video app.** Quit and reopen the video app; it lists cameras only when it starts. An update of Vutusi sometimes replaces the camera extension, which needs the same.
+
+**The avatar looks up, down or sideways while I face the screen.** The camera sits above, below or beside the screen. Face the screen and press Set Current Head under Tracking in Settings…. Press it again after moving the camera.
+
+**The avatar does not move, or does not follow an arm.** Turn on the camera view (the viewfinder button on the preview) to see what tracking detects. An arm follows only while its hand is in view; otherwise it rests at the side.
+
+**The avatar jitters.** Raise Smoothing under Tracking in Settings…; higher is steadier but lags more.
 
 ## Reporting problems
 
