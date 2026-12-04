@@ -34,6 +34,11 @@ final class TrackingApplier {
     var headOffset = PitchYawRoll(pitch: 0, yaw: 0, roll: 0)
     private var seesFace = false
 
+    /// How long a part that drops out keeps its last detected pose before easing to rest.
+    /// Detection flickers for a frame or a few (a hand at the edge of the view, a face
+    /// turning away); easing toward rest at each miss would shake the avatar.
+    private static let holdTime: Duration = .milliseconds(500)
+    private var lastSeen: [String: (value: Any, at: ContinuousClock.Instant)] = [:]
     private let model: VRMEntity
     private let facesNegativeZ: Bool
     private var rest: [HumanoidBone: (node: Int, world: simd_quatf, parentWorld: simd_quatf)] = [:]
@@ -65,14 +70,29 @@ final class TrackingApplier {
         // Kept apart from the head's own filter, which follows the offset and eases to rest
         // without a face, so the reading does not depend on either.
         if seesFace, let head = result.face?.head { _ = smooth("detectedHead", head.euler) }
-        // Before the face may be replaced by its rest, which stays straight ahead.
+
+        // A part missed for a moment keeps its last detection (see holdTime).
+        let now = ContinuousClock.now
+        result.face = held("face", result.face, now: now)
+        // After the hold, so a held face takes a new offset at once; before the face may be
+        // replaced by its rest, which stays straight ahead.
         result.face?.head.pitch -= headOffset.pitch
         result.face?.head.yaw -= headOffset.yaw
+        faceMetrics = held("faceMetrics", faceMetrics.isEmpty ? nil : faceMetrics, now: now) ?? [:]
+        let pose = result.pose
+        result.pose = PoseResult(
+            spine: held("spine", pose.map(\.spine).flatMap { Self.isMisread($0) ? nil : $0 }, now: now)
+                ?? PoseResult.rest.spine,
+            leftArm: held("leftArm", pose?.leftArm, now: now),
+            rightArm: held("rightArm", pose?.rightArm, now: now))
+        result.leftHand = held("leftHand", result.leftHand, now: now)
+        result.rightHand = held("rightHand", result.rightHand, now: now)
+
         if !trackedParts.contains(.face) {
             result.face = .rest
             faceMetrics = [:]
         }
-        if !trackedParts.contains(.body) || result.pose.map({ Self.isMisread($0.spine) }) == true {
+        if !trackedParts.contains(.body) {
             result.pose?.spine = PoseResult.rest.spine
         }
         if !trackedParts.contains(.hands) {
@@ -82,9 +102,8 @@ final class TrackingApplier {
             (result.leftHand, result.rightHand) = (.rest, .rest)
         }
 
-        // A part that is not detected follows its rest values through the same filters, so
-        // it eases back to neutral instead of freezing in its last pose, and a dropped
-        // frame does not snap.
+        // A part gone for longer than the hold follows its rest values through the same
+        // filters, so it eases back to neutral instead of freezing in its last pose.
         applyFace(result.face ?? .rest, metrics: result.face == nil ? [:] : faceMetrics)
         applyPose(result.pose ?? .rest)
         for (side, hand, arm) in [
@@ -99,6 +118,16 @@ final class TrackingApplier {
                 setBone(side == .left ? .leftHand : .rightHand, smooth("\(side.rawValue)Hand", Euler(x: 0, y: 0, z: 0)))
             }
         }
+    }
+
+    /// `value` when detected; otherwise the last detected one while within `holdTime`.
+    private func held<T>(_ key: String, _ value: T?, now: ContinuousClock.Instant) -> T? {
+        if let value {
+            lastSeen[key] = (value, now)
+            return value
+        }
+        guard let last = lastSeen[key], now - last.at < Self.holdTime else { return nil }
+        return last.value as? T
     }
 
     // MARK: Face
@@ -175,7 +204,7 @@ final class TrackingApplier {
     /// A seated user never tilts the shoulders past 0.5 rad or turns the torso as far as
     /// the solver's yaw cap (π/4, a profile turn). When the face leaves the frame,
     /// MediaPipe still reports shoulders at made-up positions that read as either; such a
-    /// frame eases the torso to rest instead of throwing it sideways.
+    /// frame counts as no torso detected instead of throwing it sideways.
     private static func isMisread(_ spine: PitchYawRoll) -> Bool {
         abs(spine.roll) > 0.5 || abs(spine.yaw) > 0.78
     }
