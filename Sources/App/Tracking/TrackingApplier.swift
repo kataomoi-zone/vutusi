@@ -39,14 +39,21 @@ final class TrackingApplier {
     /// turning away); easing toward rest at each miss would shake the avatar.
     private static let holdTime: Duration = .milliseconds(500)
     private var lastSeen: [String: (value: Any, at: ContinuousClock.Instant)] = [:]
+    private var winkingEye: Side?
+
     private let model: VRMEntity
     private let facesNegativeZ: Bool
     private var rest: [HumanoidBone: (node: Int, world: simd_quatf, parentWorld: simd_quatf)] = [:]
     private var filters: [String: Float] = [:]
 
-    // Eye and mouth values ignore the smoothing setting, so they stay responsive.
-    private static let fastKeys: Set<String> = ["gazeX", "gazeY", "blinkLeft", "blinkRight", "aa", "oh", "ou", "happy"]
-    private static let fastResponsiveness: Float = 0.9
+    // Eye and mouth values ignore the smoothing setting, so they stay responsive. Eyelids
+    // get less: open eyes can read near the edge of the blink range, where noise would
+    // make the lids tremble, and 0.5 still closes a blink most of the way within its two
+    // or three frames.
+    private static let fixedResponsiveness: [String: Float] = [
+        "gazeX": 0.9, "gazeY": 0.9, "aa": 0.9, "oh": 0.9, "ou": 0.9, "happy": 0.9,
+        "blinkLeft": 0.5, "blinkRight": 0.5,
+    ]
     private static let minResponsiveness: Float = 0.1
     /// Upper-arm roll for the arms-down pose, 72° below horizontal.
     private static let armsDownRoll: Float = .pi / 2.5
@@ -147,6 +154,8 @@ final class TrackingApplier {
         model.lookAtTarget = .angles(yaw: yaw, pitch: pitch)
         var weights: [String: Float] = ["happy": face.mouth.smile]
         if metrics.isEmpty {
+            // A wink seen before the face went away is not one when it comes back.
+            winkingEye = nil
             weights["blinkLeft"] = face.eyes.leftBlink
             weights["blinkRight"] = face.eyes.rightBlink
             weights["aa"] = face.mouth.open
@@ -154,7 +163,7 @@ final class TrackingApplier {
             weights["oh"] = 0
             weights["ou"] = 0
         } else {
-            weights.merge(Self.expressions(from: metrics)) { $1 }
+            weights.merge(expressions(from: metrics)) { $1 }
         }
         model.setExpressions(Dictionary(uniqueKeysWithValues: weights.compactMap { name, value in
             ExpressionPreset(rawValue: name).map { (ExpressionKey.preset($0), CGFloat(smooth(name, value))) }
@@ -170,19 +179,26 @@ final class TrackingApplier {
     /// 0.56 wide at rest, 0.32 to 0.42 rounded and 0.72 to 0.86 smiling. The solver's own
     /// smile is a share of the image width, which a face at desk distance never reaches.
     /// LIMITATION: fixed ranges for every face; adaptive calibration if they prove personal.
-    private static func expressions(from metrics: [String: Float]) -> [String: Float] {
+    private func expressions(from metrics: [String: Float]) -> [String: Float] {
         func scale(_ name: String, from low: Float, to high: Float) -> Float {
             min(max(((metrics[name] ?? 0) - low) / (high - low), 0), 1)
         }
         var blinkLeft = 1 - scale("eyeLeft", from: 0.21, to: 0.30)
         var blinkRight = 1 - scale("eyeRight", from: 0.21, to: 0.30)
         // The face model pulls the open eye half shut along with a winking one (0.26
-        // against 0.20), so a clear gap between the eyes is read as a wink outright.
+        // against 0.20), so a clear gap between the eyes is read as a wink outright. Open
+        // eyes differ by up to about 0.04, so a wink starts above 0.05 and lasts until the
+        // gap falls below 0.04, and noise around one threshold does not blink an eye.
         let gap = (metrics["eyeLeft"] ?? 0) - (metrics["eyeRight"] ?? 0)
-        if gap > 0.05 {
-            (blinkLeft, blinkRight) = (0, 1)
-        } else if gap < -0.05 {
-            (blinkLeft, blinkRight) = (1, 0)
+        if abs(gap) > 0.05 {
+            winkingEye = gap > 0 ? .right : .left
+        } else if abs(gap) < 0.04 || (gap > 0) != (winkingEye == .right) {
+            winkingEye = nil
+        }
+        switch winkingEye {
+        case .right: (blinkLeft, blinkRight) = (0, 1)
+        case .left: (blinkLeft, blinkRight) = (1, 0)
+        case nil: break
         }
 
         let open = scale("mouthOpen", from: 0.05, to: 0.40)
@@ -311,9 +327,7 @@ final class TrackingApplier {
             filters[key] = value
             return value
         }
-        let responsiveness = Self.fastKeys.contains(key)
-            ? Self.fastResponsiveness
-            : max(Self.minResponsiveness, 1 - smoothing)
+        let responsiveness = Self.fixedResponsiveness[key] ?? max(Self.minResponsiveness, 1 - smoothing)
         let next = estimate + responsiveness * (value - estimate)
         filters[key] = next
         return next
