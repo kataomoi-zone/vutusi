@@ -122,10 +122,26 @@ jobs:
           VERSION: ${{ steps.ver.outputs.version }}
           DMG: ${{ steps.build.outputs.dmg }}
           NOTE: ${{ inputs.note }}
+        # The notes list the feat and fix commits since the last tag; the rest are left to
+        # the changelog link that --generate-notes appends (there are no pull requests to
+        # list, as commits go to main directly).
         run: |
           set -euo pipefail
+          PREV="$(git describe --tags --abbrev=0 2>/dev/null || true)"
+          RANGE="${PREV:+$PREV..}HEAD"
+          section() {
+            local lines
+            lines="$(git log --format=%s "$RANGE" | TYPE="$2" perl -ne 'print "- $1\n" if /^\Q$ENV{TYPE}\E(?:\([^)]*\))?!?: (.*)/')"
+            [ -z "$lines" ] || printf '## %s\n\n%s\n\n' "$1" "$lines"
+          }
+          {
+            [ -z "$NOTE" ] || printf '%s\n\n' "$NOTE"
+            section "New" feat
+            section "Fixes" fix
+          } > "$RUNNER_TEMP/notes.md"
           gh release create "$VERSION" "$DMG" \
             --repo "$GITHUB_REPOSITORY" \
             --target "$GITHUB_SHA" \
             --title "$VERSION" \
-            --notes "${NOTE:-Automated release.}"
+            --notes-file "$RUNNER_TEMP/notes.md" \
+            --generate-notes ${PREV:+--notes-start-tag "$PREV"}
