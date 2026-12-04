@@ -144,7 +144,15 @@ final class AvatarRenderer {
     func apply(_ result: HolisticResult, faceMetrics: [String: Float], jsLatencyMs: Double) {
         applier?.update(result, faceMetrics: faceMetrics)
         unrenderedResult = (.now, jsLatencyMs)
-        stats.record(result, faceMetrics: faceMetrics)
+        stats.record(result, faceMetrics: faceMetrics, settings: settingsSummary)
+    }
+
+    /// The settings that change how tracking moves the avatar, for the log.
+    private var settingsSummary: String {
+        let degrees = { (radians: Float) in Int((radians * 180 / .pi).rounded()) }
+        return String(format: "smoothing %.2f", smoothing)
+            + " follow \(trackedParts.map(\.rawValue).sorted().joined(separator: ","))"
+            + " front pitch \(degrees(headOffset.pitch))° yaw \(degrees(headOffset.yaw))°"
     }
 
     func setRunning(_ running: Bool) {
@@ -285,7 +293,7 @@ final class AvatarRenderer {
     }
 }
 
-/// Tracking rate, detection rates and latency, logged every few seconds.
+/// Tracking rate, detection rates, latency and the tracking settings, logged every few seconds.
 /// Latency is measured in two parts on their own clocks and added up: the page's
 /// (camera frame to result) and the app's (result received to the frame showing it
 /// handed to the sink). Results replaced before a frame showed them are not counted.
@@ -296,7 +304,7 @@ private struct TrackingStats {
     private var totalsMs: [Double] = []
     private var ranges: [String: [Float]] = [:]
 
-    mutating func record(_ result: HolisticResult, faceMetrics metrics: [String: Float]) {
+    mutating func record(_ result: HolisticResult, faceMetrics metrics: [String: Float], settings: String) {
         for (name, value) in metrics { ranges[name, default: []].append(value) }
         if let spine = result.pose?.spine {
             ranges["spineYaw", default: []].append(spine.yaw)
@@ -309,14 +317,14 @@ private struct TrackingStats {
         if result.rightHand != nil { rightHand += 1 }
         if result.pose?.leftArm != nil { leftArm += 1 }
         if result.pose?.rightArm != nil { rightArm += 1 }
-        flushIfDue()
+        flushIfDue(settings: settings)
     }
 
     mutating func recordLatency(pageMs: Double, app: Duration) {
         totalsMs.append(pageMs + Double(app.components.seconds) * 1000 + Double(app.components.attoseconds) / 1e15)
     }
 
-    private mutating func flushIfDue() {
+    private mutating func flushIfDue(settings: String) {
         let elapsed = ContinuousClock.now - start
         guard elapsed >= .seconds(5) else { return }
         let rate = String(format: "%.1f", Double(results) / (elapsed / .seconds(1)))
@@ -333,7 +341,7 @@ private struct TrackingStats {
         logger.info("""
             tracking \(rate, privacy: .public)/s, detected face \(detected[0])% pose \(detected[1])% \
             hand left \(detected[2])% right \(detected[3])% arm left \(detected[4])% right \(detected[5])%, latency median \(median) ms p95 \(p95) ms; \
-            \(metrics, privacy: .public)
+            \(metrics, privacy: .public); \(settings, privacy: .public)
             """)
         self = TrackingStats()
     }

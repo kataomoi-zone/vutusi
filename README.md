@@ -28,7 +28,7 @@ Settings… in the menu bar opens a live preview with the tracking, framing, lig
 
 ## Reporting problems
 
-Right after the problem, choose Save Logs… at the bottom of Settings… and attach the saved log file to the issue. It names the Vutusi and macOS versions, the camera in use with its resolution and frame rate, and every 5 seconds the tracking rate, detection rates and latency.
+Right after the problem, choose Save Logs… at the bottom of Settings… and attach the saved log file to the issue. It names the Vutusi and macOS versions, the camera in use with its resolution and frame rate, and every 5 seconds the tracking rate, detection rates, latency and tracking settings.
 
 macOS holds these messages in memory and drops the oldest after a few minutes, and the button cannot help once Vutusi has crashed. In those cases, record from Terminal instead: quit Vutusi, run the command below, open Vutusi, reproduce the problem, and stop with Ctrl-C. This also records the Camera Extension.
 
