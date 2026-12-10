@@ -9,17 +9,6 @@ import os
 
 private let logger = Logger(subsystem: logSubsystem, category: "AvatarRenderer")
 
-/// The light MToon shades the model with.
-struct Light: Equatable {
-    /// Degrees from straight in front of the model: positive comes from the viewer's right.
-    var azimuth: Float = 15
-    /// Degrees above the horizon.
-    var elevation: Float = 25
-    /// sRGB components.
-    var color: [Float] = [1, 1, 1]
-    var intensity: Float = 1
-}
-
 /// Draws the avatar offscreen into IOSurface-backed BGRA pixel buffers, the format the
 /// Camera Extension streams, at a fixed rate while running.
 @MainActor
@@ -214,17 +203,9 @@ final class AvatarRenderer {
     }
 
     private func shade(_ model: VRMEntity) {
-        // Where the light comes from, in the model's frame: its front, the viewer's right
-        // (the model's left), and up. MToon takes the direction from the surface toward
-        // the light, so the source direction goes in as is.
-        let front = model.frontDirection
-        let up = SIMD3<Float>(0, 1, 0)
-        let right = cross(up, front)
-        let azimuth = light.azimuth * .pi / 180, elevation = light.elevation * .pi / 180
-        let source = front * cos(azimuth) * cos(elevation) + right * sin(azimuth) * cos(elevation) + up * sin(elevation)
-        model.setMToonLightDirection(normalize(source))
-        let c = light.color
-        model.setMToonLightColor(SIMD3<Float>(c[0], c[1], c[2]) * light.intensity)
+        model.setMToonLightDirection(light.direction(front: model.frontDirection))
+        model.setMToonLightColor(light.directColor)
+        model.setMToonAmbientColor(light.ambientColor)
     }
 
     private func renderFrame(deltaTime: TimeInterval) {

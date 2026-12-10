@@ -142,26 +142,11 @@ struct SettingsView: View {
             }
             .disabled(avatar.capabilitySummary == nil)
             Section("Light") {
-                LabeledContent("Direction") {
-                    Slider(value: $avatar.light.azimuth, in: -90...90) {
-                    } minimumValueLabel: {
-                        Text("Left")
-                    } maximumValueLabel: {
-                        Text("Right")
-                    }
-                }
-                LabeledContent("Height") {
-                    Slider(value: $avatar.light.elevation, in: -30...80) {
-                    } minimumValueLabel: {
-                        Text("Low")
-                    } maximumValueLabel: {
-                        Text("High")
-                    }
-                }
+                Slider(value: $avatar.light.azimuth, in: Light.yawRange, step: 5) { Text("Sun yaw") }
+                Slider(value: $avatar.light.elevation, in: Light.pitchRange, step: 5) { Text("Sun pitch") }
+                Slider(value: $avatar.light.intensity, in: Light.intensityRange, step: 0.05) { Text("Light") }
+                Slider(value: $avatar.light.ambient, in: Light.ambientRange, step: 0.05) { Text("Ambient") }
                 ColorPicker("Color", selection: color($avatar.light.color), supportsOpacity: false)
-                LabeledContent("Intensity") {
-                    Slider(value: $avatar.light.intensity, in: 0.2...2)
-                }
                 Text("Models made with unlit materials ignore the light.")
                     .font(.caption)
                     .foregroundStyle(.secondary)

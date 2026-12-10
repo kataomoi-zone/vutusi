@@ -84,21 +84,9 @@ final class AvatarController {
         if let head = renderer?.detectedHead { headFront = head }
     }
 
-    var light: Light = {
-        let defaults = UserDefaults.standard
-        var light = Light()
-        if let v = defaults.object(forKey: "lightAzimuth") as? Float { light.azimuth = v }
-        if let v = defaults.object(forKey: "lightElevation") as? Float { light.elevation = v }
-        if let v = defaults.array(forKey: "lightColor") as? [Float], v.count == 3 { light.color = v }
-        if let v = defaults.object(forKey: "lightIntensity") as? Float { light.intensity = v }
-        return light
-    }() {
+    var light = Light.load(.standard) {
         didSet {
-            let defaults = UserDefaults.standard
-            defaults.set(light.azimuth, forKey: "lightAzimuth")
-            defaults.set(light.elevation, forKey: "lightElevation")
-            defaults.set(light.color, forKey: "lightColor")
-            defaults.set(light.intensity, forKey: "lightIntensity")
+            light.save(.standard)
             renderer?.light = light
         }
     }
