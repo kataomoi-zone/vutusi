@@ -9,15 +9,6 @@ import os
 
 private let logger = Logger(subsystem: logSubsystem, category: "AvatarRenderer")
 
-/// How much of the model the camera shows.
-struct Framing: Equatable {
-    /// 1 shows from the top of the model down to the hips; 0.5 about the full body for
-    /// grown-up proportions, higher values close in on the face.
-    var zoom: Float = 1
-    /// Moves the model up (positive) or down in the frame, in frame heights.
-    var offset: Float = 0
-}
-
 /// The light MToon shades the model with.
 struct Light: Equatable {
     /// Degrees from straight in front of the model: positive comes from the viewer's right.
@@ -33,13 +24,12 @@ struct Light: Equatable {
 /// Camera Extension streams, at a fixed rate while running.
 @MainActor
 final class AvatarRenderer {
-    private static let fieldOfViewDegrees: Float = 30
-
     private let device: MTLDevice
     private let renderer: RealityRenderer
     private let camera = Entity()
     private let pool: CVPixelBufferPool
     private var model: VRMEntity?
+    var onCameraMetrics: ((AvatarCameraSpace) -> Void)?
     var onEngineState: ((_ error: String?, _ capabilities: String?) -> Void)?
     private var writer: AvatarWriter?
     var onTrackingDraw: ((PackedEngine?, Double) -> Void)?
@@ -58,10 +48,6 @@ final class AvatarRenderer {
     private let commandQueue: MTLCommandQueue
     /// The background image scaled to the frame, copied into each frame before the model.
     private var backgroundTexture: MTLTexture?
-
-    var framing = Framing() {
-        didSet { if let model { frame(model) } }
-    }
 
     var light = Light() {
         didSet { if let model { shade(model) } }
@@ -92,9 +78,10 @@ final class AvatarRenderer {
         renderer.cameraSettings.isToneMappingEnabled = false
 
         var cameraComponent = PerspectiveCameraComponent(
-            near: 0.01, far: 100, fieldOfViewInDegrees: Self.fieldOfViewDegrees)
+            near: 0.01, far: 100, fieldOfViewInDegrees: CameraFraming.fieldOfViewDegrees)
         cameraComponent.fieldOfViewOrientation = .vertical
         camera.components.set(cameraComponent)
+        camera.position = [0, 1.4, 2]
         renderer.entities.append(camera)
         renderer.activeCamera = camera
     }
@@ -122,11 +109,12 @@ final class AvatarRenderer {
         self.model = model
         writer = nil
         do {
-            writer = try AvatarWriter(model: model, script: Bundle.main.resourceURL!.appendingPathComponent("web/engine.js"))
+            let writer = try AvatarWriter(model: model, script: Bundle.main.resourceURL!.appendingPathComponent("web/engine.js"),
+                onMetrics: onCameraMetrics)
+            self.writer = writer
             settingsDirty = true
-            onEngineState?(nil, writer?.capabilitySummary)
+            onEngineState?(nil, writer.capabilitySummary)
         } catch { stopTracking(error) }
-        frame(model)
         logger.info("loaded \(url.lastPathComponent, privacy: .public)")
     }
 
@@ -141,6 +129,10 @@ final class AvatarRenderer {
     private func stopTracking(_ error: Error) {
         writer?.clearExpressions()
         writer = nil
+        if let model {
+            let target = model.humanoid.node(for: .head)?.position(relativeTo: nil) ?? [0, 1.4, 0]
+            camera.look(at: target, from: target + model.frontDirection * 2, relativeTo: nil)
+        }
         let message = "Tracking engine disabled: \(error.localizedDescription)"
         logger.error("\(message, privacy: .public)")
         onEngineState?(message, nil)
@@ -230,21 +222,6 @@ final class AvatarRenderer {
         model.setMToonLightColor(SIMD3<Float>(c[0], c[1], c[2]) * light.intensity)
     }
 
-    /// Keeps the top of the model near the top of the frame and scales from the
-    /// top-to-hips span. The top comes from the model's bounds, not the head bone, which
-    /// sits at the bottom of the head and misses large (chibi) heads.
-    private func frame(_ model: VRMEntity) {
-        let head = model.humanoid.node(for: .head)?.position(relativeTo: nil) ?? SIMD3<Float>(0, 1.4, 0)
-        let hips = model.humanoid.node(for: .hips)?.position(relativeTo: nil) ?? SIMD3<Float>(0, 0.9, 0)
-        let top = max(model.visualBounds(relativeTo: nil).max.y, head.y)
-        let visibleHeight = max(top - hips.y, 0.1) * 1.2 / max(framing.zoom, 0.1)
-        // 5% margin above the top, then the user's offset.
-        let target = SIMD3<Float>(
-            head.x, top - visibleHeight * 0.45 - framing.offset * visibleHeight, head.z)
-        let distance = visibleHeight / 2 / tan(Self.fieldOfViewDegrees / 2 * .pi / 180)
-        camera.look(at: target, from: target + model.frontDirection * distance, relativeTo: nil)
-    }
-
     private func renderFrame(deltaTime: TimeInterval) {
         guard !frameInFlight else { return }
         var pixelBuffer: CVPixelBuffer?
@@ -271,6 +248,7 @@ final class AvatarRenderer {
             do {
                 try writer.engine.draw(now: now, dt: dt, settings: settingsDirty ? settings.json() : nil)
                 settingsDirty = false
+                camera.transform = writer.cameraTransform
                 writer.apply()
             } catch { stopTracking(error) }
         }

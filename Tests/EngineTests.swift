@@ -13,20 +13,36 @@ let engineScript = root.appendingPathComponent("web/engine.js")
             var epoch, seq: Int?
             var frame: String?
             var dt: Double?
+            var framing: CameraFraming?
             var expected: [Float?]?
         }
+        struct Camera: Decodable {
+            struct Poles: Decodable { let minPolarAngle, maxPolarAngle: Double }
+            struct Lens: Decodable { let fov: Float }
+            let DEFAULT_FRAMING: CameraFraming
+            let MIN_DISTANCE, MAX_DISTANCE: Double
+            let polarLimits: Poles
+            let lens: Lens
+        }
+        let camera: Camera
         var config: String
         var events: [Event]
     }
     let data = try Data(contentsOf: root.appendingPathComponent("build/engine-replay.json"))
     let replay = try JSONDecoder().decode(Replay.self, from: data)
+    let camera = replay.camera
+    #expect(CameraFraming() == camera.DEFAULT_FRAMING)
+    #expect(CameraFraming.distances == camera.MIN_DISTANCE...camera.MAX_DISTANCE)
+    #expect(CameraFraming.poles == camera.polarLimits.minPolarAngle...camera.polarLimits.maxPolarAngle)
+    #expect(CameraFraming.fieldOfViewDegrees == camera.lens.fov)
     let config = try #require(try JSONSerialization.jsonObject(with: Data(replay.config.utf8)) as? [String: Any])
     let engine = try PackedEngine(script: engineScript, config: config)
     for event in replay.events {
         if let epoch = event.epoch, let seq = event.seq, let frame = event.frame {
             try engine.observe(epoch: epoch, seq: seq, frame: frame, timestamp: event.time)
         } else {
-            try engine.draw(now: event.time, dt: try #require(event.dt))
+            let json = try event.framing.map { try TrackingSettings(framing: $0).json() }
+            try engine.draw(now: event.time, dt: try #require(event.dt), settings: json)
             let expected = try #require(event.expected)
             #expect(engine.slots.count == expected.count)
             for (actual, wanted) in zip(engine.slots, expected) {
@@ -63,6 +79,7 @@ let engineScript = root.appendingPathComponent("web/engine.js")
     var settings = TrackingSettings()
     settings.trackedParts = [part]
     let json = try JSONSerialization.jsonObject(with: Data(settings.json().utf8)) as? [String: Any]
+    #expect(json?["aspect"] as? Double == 1280.0 / 720.0)
     let parts = try #require(json?["parts"] as? [String: Bool])
     #expect(parts == ["face": part == .face, "torso": part == .body, "arms": part == .hands, "hands": part == .hands])
 }
@@ -87,4 +104,35 @@ let engineScript = root.appendingPathComponent("web/engine.js")
         clock.shouldSend(at: Double(time), visible: visible)
     }
     #expect(sends == [false, true, false, true, false])
+}
+
+@Test func orbitMirrorsOnlyHorizontalMovementAndClampsAtThePoles() {
+    var normal = CameraFraming(), mirrored = normal
+    normal.orbit(dx: 25, dy: 100, height: 100, mirrored: false)
+    mirrored.orbit(dx: 25, dy: 100, height: 100, mirrored: true)
+    #expect(abs(normal.azimuth + .pi / 2) < 1e-10)
+    #expect(mirrored.azimuth == -normal.azimuth)
+    #expect(normal.polar == CameraFraming.poles.lowerBound && mirrored.polar == normal.polar)
+    normal.orbit(dx: 0, dy: -100, height: 100, mirrored: false)
+    #expect(normal.polar == CameraFraming.poles.upperBound)
+    normal.dolly(by: 0.001)
+    #expect(normal.distance == CameraFraming.distances.lowerBound)
+    normal.dolly(by: 1000)
+    #expect(normal.distance == CameraFraming.distances.upperBound)
+}
+
+@Test func framingValidatesSavedValuesBeforeUse() throws {
+    let suite = UUID().uuidString
+    let defaults = try #require(UserDefaults(suiteName: suite))
+    defer { defaults.removePersistentDomain(forName: suite) }
+    for (key, value): (String, Any) in [("offset", [1, 2]), ("offset", [1, 2, 3, 4]), ("azimuth", "nan"),
+                                        ("polar", Double.pi), ("polar", 0), ("distance", -1)] {
+        var fields: [String: Any] = ["azimuth": 0.4, "polar": 1, "distance": 2, "offset": [0, 0, 0]]
+        fields[key] = value
+        defaults.set(try JSONSerialization.data(withJSONObject: fields), forKey: "cameraFraming")
+        #expect(CameraFraming.load(defaults) == CameraFraming())
+    }
+    let outsideSlider = CameraFraming(azimuth: 0.4, polar: 0.01, distance: 10, offset: [1, 2, 3])
+    outsideSlider.save(defaults)
+    #expect(CameraFraming.load(defaults) == outsideSlider)
 }

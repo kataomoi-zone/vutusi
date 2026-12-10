@@ -17,6 +17,9 @@ struct SettingsView: View {
             PreviewLayerView(layer: avatar.preview.layer)
                 .scaleEffect(x: mirrorPreview ? -1 : 1, y: 1)
                 .frame(width: 640, height: 360)
+                .overlay {
+                    if avatar.capabilitySummary != nil { OrbitInput(framing: $avatar.framing, mirrored: mirrorPreview) }
+                }
                 .clipShape(RoundedRectangle(cornerRadius: 8))
                 .overlay(alignment: .bottomTrailing) {
                     HStack {
@@ -125,18 +128,11 @@ struct SettingsView: View {
                     .foregroundStyle(.secondary)
             }
             Section("Framing") {
-                LabeledContent("Zoom") {
-                    Slider(value: $avatar.framing.zoom, in: 0.5...3) {
-                    } minimumValueLabel: {
-                        Text("Body")
-                    } maximumValueLabel: {
-                        Text("Face")
-                    }
-                }
-                LabeledContent("Height") {
-                    Slider(value: $avatar.framing.offset, in: -0.5...0.5)
-                }
+                Slider(value: $avatar.framing.offset.y, in: -1.5...0.5, step: 0.05) { Text("Height") }
+                Slider(value: $avatar.framing.distance, in: CameraFraming.distances.lowerBound...6, step: 0.1) { Text("Distance") }
+                Button("Reset view") { avatar.framing = CameraFraming() }
             }
+            .disabled(avatar.capabilitySummary == nil)
             Section("Light") {
                 LabeledContent("Direction") {
                     Slider(value: $avatar.light.azimuth, in: -90...90) {
@@ -263,4 +259,32 @@ private struct PreviewLayerView: NSViewRepresentable {
     }
 
     func updateNSView(_ view: NSView, context: Context) {}
+}
+
+private struct OrbitInput: NSViewRepresentable {
+    @Binding var framing: CameraFraming
+    let mirrored: Bool
+
+    final class Surface: NSView {
+        var orbit: ((Double, Double, Double) -> Void)?
+        var dolly: ((Double) -> Void)?
+        private var last: CGPoint = .zero
+        override var isFlipped: Bool { true }
+
+        override func mouseDown(with event: NSEvent) { last = convert(event.locationInWindow, from: nil) }
+        override func mouseDragged(with event: NSEvent) {
+            let point = convert(event.locationInWindow, from: nil)
+            if bounds.height > 0 { orbit?(point.x - last.x, point.y - last.y, bounds.height) }
+            last = point
+        }
+        override func scrollWheel(with event: NSEvent) {
+            dolly?(exp(-event.scrollingDeltaY * (event.hasPreciseScrollingDeltas ? 0.01 : 0.1)))
+        }
+    }
+
+    func makeNSView(context: Context) -> Surface { Surface() }
+    func updateNSView(_ view: Surface, context: Context) {
+        view.orbit = { framing.orbit(dx: $0, dy: $1, height: $2, mirrored: mirrored) }
+        view.dolly = { framing.dolly(by: $0) }
+    }
 }

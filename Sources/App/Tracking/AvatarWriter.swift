@@ -1,4 +1,5 @@
 import Foundation
+import RealityKit
 import VRMRealityKit
 import simd
 
@@ -11,6 +12,7 @@ final class AvatarWriter {
     }
     private let model: VRMEntity
     let capabilitySummary: String
+    private let cameraSpace: AvatarCameraSpace
     let engine: PackedEngine
     private let bones: [Bone]
     private let handles: [ExpressionHandle]
@@ -18,13 +20,15 @@ final class AvatarWriter {
     private let sign: Float
     private(set) var detectedHead: simd_quatf?
 
-    init(model: VRMEntity, script: URL) throws {
+    init(model: VRMEntity, script: URL, onMetrics: ((AvatarCameraSpace) -> Void)? = nil) throws {
         self.model = model
         guard let pose = model.pose, let head = model.humanoid.nodeIndex(for: .head),
             let hips = model.humanoid.nodeIndex(for: .hips)
         else { throw PackedEngine.Failure("Missing humanoid rest pose") }
-        let anchor = pose.worldPosition(ofNode: head)
-        let unit = simd_distance(anchor, pose.worldPosition(ofNode: hips))
+        cameraSpace = AvatarCameraSpace(model: model, head: pose.worldPosition(ofNode: head), hips: pose.worldPosition(ofNode: hips))
+        guard cameraSpace.unit.isFinite, cameraSpace.unit > 0 else { throw PackedEngine.Failure("Invalid avatar metrics") }
+        onMetrics?(cameraSpace)
+        let anchor = cameraSpace.anchor
         let present = HumanoidBone.allCases.compactMap { bone in
             model.humanoid.nodeIndex(for: bone).map { (bone.rawValue, $0) }
         }
@@ -33,7 +37,7 @@ final class AvatarWriter {
             script: script,
             config: [
                 "bones": present.map(\.0), "bindings": bindings,
-                "metrics": ["anchor": [anchor.x, anchor.y, anchor.z], "unit": unit] as [String: Any],
+                "metrics": ["anchor": [anchor.x, anchor.y, anchor.z], "unit": cameraSpace.unit] as [String: Any],
             ])
         self.engine = engine
         capabilitySummary = engine.layout.capabilities.summary(gaze: gaze)
@@ -55,6 +59,13 @@ final class AvatarWriter {
             return handle
         }
         weights = model.makeExpressionWeights()
+    }
+
+    var cameraTransform: Transform {
+        let slots = engine.slots, offsets = engine.layout.offsets
+        let p = offsets.position, q = offsets.quaternion
+        let rotation = simd_quatf(ix: slots[q], iy: slots[q + 1], iz: slots[q + 2], r: slots[q + 3])
+        return cameraSpace.transform(position: [slots[p], slots[p + 1], slots[p + 2]], rotation: rotation)
     }
 
     private static func bindings(_ model: VRMEntity) throws -> ([String: Any], String?) {
@@ -125,5 +136,36 @@ final class AvatarWriter {
         weights.reset()
         for handle in handles { weights[handle] = 0 }
         model.setExpressions(weights)
+    }
+}
+
+@MainActor
+struct AvatarCameraSpace {
+    private let model: VRMEntity
+    private let headPosition, hipsPosition: SIMD3<Float>
+    private let basis: simd_quatf
+    let unit: Float
+
+    init(model: VRMEntity, head: SIMD3<Float>, hips: SIMD3<Float>) {
+        self.model = model
+        headPosition = head
+        hipsPosition = hips
+        unit = simd_distance(head, hips)
+        // animovi faces +Z in both versions; VRMKit keeps the file's front direction.
+        basis = model.frontDirection.z < 0 ? simd_quatf(ix: 0, iy: 1, iz: 0, r: 0) : .identity
+    }
+
+    var anchor: SIMD3<Float> { basis.inverse.act(headPosition) }
+
+    func transform(position: SIMD3<Float>, rotation: simd_quatf) -> Transform {
+        Transform(rotation: basis * rotation, translation: basis.act(position))
+    }
+
+    func legacyFraming(zoom: Double, offset: Double) -> CameraFraming {
+        let top = Double(max(model.visualBounds(relativeTo: nil).max.y, headPosition.y))
+        let visible = max(top - Double(hipsPosition.y), 0.1) * 1.2 / max(zoom, 0.1)
+        let height = top - visible * (0.45 + offset) - Double(headPosition.y)
+        let distance = visible / (2 * tan(Double(CameraFraming.fieldOfViewDegrees) * .pi / 360))
+        return CameraFraming(distance: distance / Double(unit), offset: [0, height / Double(unit), 0])
     }
 }

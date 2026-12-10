@@ -11,6 +11,7 @@ private func modelData(v1: Bool) throws -> Data {
         }
         + ["leftIndexIntermediate"]
     var nodes: [[String: Any]] = names.map { ["name": $0] }
+    nodes[0]["translation"] = [0.3, 0, 0.2]
     nodes[0]["children"] = [1, 6, 12]
     nodes[1] = ["children": [2, 3, 9], "rotation": simd_quatf(angle: 0.4, axis: [0, 1, 0]).components]
     nodes[2] = ["translation": [0, 1, 0], "rotation": simd_quatf(angle: 0.3, axis: [1, 0, 0]).components, "mesh": 0]
@@ -158,4 +159,51 @@ private func modelData(v1: Bool) throws -> Data {
     model.update(deltaTime: 1 / 30)
     #expect(abs(simd_dot(last.vector, head.orientation.vector)) > 0.999999)
     #expect(model.expression(for: .preset(.aa)) == 0)
+}
+
+@MainActor @Test(arguments: [false, true]) func cameraFacesModelAndPreservesLegacyFraming(v1: Bool) async throws {
+    let suite = UUID().uuidString
+    let defaults = try #require(UserDefaults(suiteName: suite))
+    defer { defaults.removePersistentDomain(forName: suite) }
+    let model = try await VRMEntityLoader(withData: modelData(v1: v1)).loadEntity()
+    model.isAutomaticUpdateEnabled = false
+    model.update(deltaTime: 0)
+    var metrics: AvatarCameraSpace?
+    let writer = try AvatarWriter(model: model, script: engineScript) { metrics = $0 }
+    let space = try #require(metrics)
+    let head = try #require(model.humanoid.node(for: .head)).position(relativeTo: nil)
+    let hips = try #require(model.humanoid.node(for: .hips)).position(relativeTo: nil)
+    let top = max(model.visualBounds(relativeTo: nil).max.y, head.y)
+
+    var oblique = CameraFraming(azimuth: 0.7, polar: 1.2)
+    oblique.offset.y = -0.2
+    try writer.engine.draw(now: 0, dt: 1 / 30, settings: TrackingSettings(framing: oblique).json())
+    let obliquePose = writer.cameraTransform
+    let target = head + SIMD3<Float>(0, Float(oblique.offset.y) * simd_distance(head, hips), 0)
+    #expect(simd_distance(obliquePose.rotation.act([0, 0, -1]), normalize(target - obliquePose.translation)) < 1e-5)
+
+    for (zoom, offset): (Float, Float) in [(1, 0), (2, 0.25)] {
+        defaults.removePersistentDomain(forName: suite)
+        #expect(CameraFraming.load(defaults) == CameraFraming())
+        #expect(CameraFraming.migrate(defaults, convert: space.legacyFraming) == nil)
+        defaults.set(zoom, forKey: "framingZoom")
+        defaults.set(offset, forKey: "framingOffset")
+        let framing = try #require(CameraFraming.migrate(defaults, convert: space.legacyFraming))
+        #expect(defaults.object(forKey: "framingZoom") == nil && defaults.object(forKey: "framingOffset") == nil)
+        #expect(CameraFraming.load(defaults) == framing)
+        #expect(CameraFraming.migrate(defaults, convert: space.legacyFraming) == nil)
+        try writer.engine.draw(now: 0, dt: 1 / 30, settings: TrackingSettings(framing: framing).json())
+        let pose = writer.cameraTransform
+        #expect(dot(pose.translation - head, model.frontDirection) > 0)
+        #expect(simd_distance(pose.rotation.act([0, 0, -1]), -model.frontDirection) < 1e-5)
+        if zoom == 1 {
+            #expect(framing == CameraFraming())
+            #expect(abs(pose.translation.x - head.x) < 1e-5)
+        } else {
+            let visible = max(top - hips.y, 0.1) * 1.2 / zoom
+            let target = SIMD3<Float>(head.x, top - visible * (0.45 + offset), head.z)
+            let expected = target + model.frontDirection * (visible / (2 * tan(Float.pi / 12)))
+            #expect(simd_distance(pose.translation, expected) < 1e-5)
+        }
+    }
 }

@@ -14,7 +14,7 @@ Requires macOS 15 or later. The face, body and hand tracking runs [animovi](http
 3. From the menu bar icon, choose Add Model… and pick a `.vrm` file.
 4. Choose `Vutusi Camera` as the camera in Google Meet, Slack, or another video app, and allow camera access when macOS asks.
 
-Settings… in the menu bar opens a live preview with the tracking, framing, light and background settings.
+Settings… in the menu bar opens a live preview with the tracking, framing, light and background settings. Drag in the preview to orbit the avatar, or scroll to move the camera closer or farther away.
 
 ## Troubleshooting
 
