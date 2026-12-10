@@ -207,3 +207,15 @@ private func modelData(v1: Bool) throws -> Data {
         }
     }
 }
+
+@MainActor @Test(arguments: [false, true]) func sunInDefaultCameraSpace(v1: Bool) async throws {
+    let model = try await VRMEntityLoader(withData: modelData(v1: v1)).loadEntity()
+    let front = model.frontDirection
+    let z: Float = v1 ? 1 : -1
+    var light = Light(azimuth: 0, elevation: 0)
+    #expect(simd_distance(light.direction(front: front), [0, 0, z]) < 1e-5)
+    light.azimuth = 90
+    #expect(simd_distance(light.direction(front: front), [z, 0, 0]) < 1e-5)
+    light.elevation = 90
+    #expect(simd_distance(light.direction(front: front), [0, 1, 0]) < 1e-5)
+}
