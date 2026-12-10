@@ -104,3 +104,15 @@ kernel void resolveLightDepth(texture2d<float, access::read> source [[texture(0)
     half4 packed = sample.a > 0 ? half4(half3(sample.rgb / sample.a), 1) : half4(1);
     atlas.write(packed, p + uint2(0, atlas.get_height() - source.get_height()));
 }
+
+inline void cameraZ(realitykit::surface_parameters p) {
+    float z = abs((p.uniforms().world_to_view() * float4(p.geometry().world_position(), 1)).z);
+    float f = fract(z) * 256;
+    p.surface().set_base_color(half3(0));
+    p.surface().set_emissive_color(half3(floor(z) / 128, floor(f) / 256, fract(f)));
+    p.surface().set_opacity(1);
+}
+[[visible]] void cameraDepth(realitykit::surface_parameters p) { cameraZ(p); }
+[[visible]] void cameraCutoutDepth(realitykit::surface_parameters p) { depthAlpha<true>(p); cameraZ(p); }
+[[visible]] void cameraStandardDepth(realitykit::surface_parameters p) { standardAlpha(p); cameraZ(p); }
+[[visible]] void omitDepth(realitykit::surface_parameters p) { discard_fragment(); }

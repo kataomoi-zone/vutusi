@@ -8,7 +8,10 @@ import RealityKit
 import Testing
 import VRMRealityKit
 
-enum ShadowTestCaster: CaseIterable { case cutout, blend, unlit, singleSided }
+enum ShadowTestCaster: CaseIterable {
+    case cutout, blend, unlit, pbr, singleSided
+    var standard: Bool { self == .unlit || self == .pbr }
+}
 
 @MainActor @Test(arguments: ShadowTestCaster.allCases) func shadowFramesFollowMaterialStateAndReturnToStock(caster: ShadowTestCaster) async throws {
     let device = try #require(MTLCreateSystemDefaultDevice())
@@ -93,7 +96,7 @@ enum ShadowTestCaster: CaseIterable { case cutout, blend, unlit, singleSided }
     #expect(stride(from: 0, to: reference.count, by: 4).contains { reference[$0] > 100 })
     light.shadows = 0.5
     try await prepare()
-    #expect(pass.headerHeight == (caster == .unlit ? 2 : 3))
+    #expect(pass.headerHeight == (caster.standard ? 2 : 3))
     let lit = try await pixels()
     #expect(zip(lit, reference).contains { Int($0) + 30 < Int($1) })
     #expect(try installed().program.surfaceShader.name == "shadowSurface")
@@ -137,7 +140,7 @@ enum ShadowTestCaster: CaseIterable { case cutout, blend, unlit, singleSided }
     #expect(try installed().program.surfaceShader.name == stock.program.surfaceShader.name)
     try await prepare()
     #expect(pass.headerHeight != nil)
-    if caster != .unlit {
+    if !caster.standard {
         model.setMaterialColor([1, 1, 1, 0], for: .color, ofMaterial: 1)
         try await prepare()
         let cutout = try await pixels()
@@ -166,17 +169,20 @@ enum ShadowTestCaster: CaseIterable { case cutout, blend, unlit, singleSided }
     #expect(try await pixels() == reference)
 }
 
-@MainActor private func shadowModel(_ caster: ShadowTestCaster) async throws -> VRMEntity {
+@MainActor private func shadowModel(_ caster: ShadowTestCaster, gap: Double = 0.08) async throws -> VRMEntity {
     var json = try #require(JSONSerialization.jsonObject(with: modelData(v1: true)) as? [String: Any])
     var nodes = try #require(json["nodes"] as? [[String: Any]])
     nodes[2].removeValue(forKey: "mesh")
     let base = nodes.count
-    nodes += [["mesh": 0], ["mesh": 1, "scale": [0.3, 0.3, 1], "translation": [0.2, 0.2, 0.08]]]
+    nodes += [["mesh": 0], ["mesh": 1, "scale": [0.3, 0.3, 1], "translation": [0.2, 0.2, gap]]]
     json["nodes"] = nodes
     json["scenes"] = [["nodes": [0, base, base + 1]]]
     var materials: [[String: Any]] = (0..<2).map { _ in ["doubleSided": caster != .singleSided, "extensions": ["VRMC_materials_mtoon": ["specVersion": "1.0", "shadeColorFactor": [0, 0, 0]]]] }
     materials[1]["alphaMode"] = caster == .blend ? "BLEND" : "MASK"
-    if caster == .unlit { materials[1] = ["doubleSided": true, "extensions": ["KHR_materials_unlit": [:]]] }
+    if caster.standard {
+        materials[1].removeValue(forKey: "extensions")
+        if caster == .unlit { materials[1]["extensions"] = ["KHR_materials_unlit": [:]] }
+    }
     json["materials"] = materials
     json["meshes"] = (0..<2).map { ["primitives": [["attributes": ["POSITION": 0], "material": $0]]] }
     return try await VRMEntityLoader(withData: JSONSerialization.data(withJSONObject: json), outputColorSpace: .sRGB,
@@ -215,6 +221,7 @@ enum ShadowTestCaster: CaseIterable { case cutout, blend, unlit, singleSided }
     for tick in 1...6 {
         renderer.renderFrame(deltaTime: 1.0 / 30)
         try #require(renderer.frameInFlight)
+        renderer.light.occlusion = tick.isMultiple(of: 2) ? 0 : 0.5
         renderer.light.azimuth += 1
         if tick.isMultiple(of: 2) { try renderer.setBackgroundImage(image) }
         else { renderer.setBackground(red: Float(tick) / 6, green: 0, blue: 0) }
@@ -261,4 +268,79 @@ enum ShadowTestCaster: CaseIterable { case cutout, blend, unlit, singleSided }
     #expect(depths.contains { $0 >= 1 })
     let invented = depths.filter { $0 < 0.4 || ($0 > 0.6 && $0 < 1) }
     #expect(invented.count == 0)
+}
+
+@MainActor @Test(arguments: [Float(0), 0.5], [ShadowTestCaster.cutout, .unlit, .pbr]) func occlusionUsesOnlyTheCurrentModelAndReleasesItsTargets(shadows: Float, caster: ShadowTestCaster) async throws {
+    let device = try #require(MTLCreateSystemDefaultDevice())
+    let frames = OSAllocatedUnfairLock(initialState: [Data]())
+    let renderer = try AvatarRenderer(shadowLibrary: shadowLibrary(device)) { frame in
+        #expect(!Thread.isMainThread)
+        CVPixelBufferLockBaseAddress(frame, .readOnly)
+        defer { CVPixelBufferUnlockBaseAddress(frame, .readOnly) }
+        let bytes = Data(bytes: CVPixelBufferGetBaseAddress(frame)!, count: CVPixelBufferGetBytesPerRow(frame) * CVPixelBufferGetHeight(frame))
+        frames.withLock { $0.append(bytes) }
+    }
+    renderer.setBackground(red: 1, green: 0.85, blue: 0.75)
+    renderer.light.shadows = shadows
+    let model = try await shadowModel(caster, gap: 0.012)
+    renderer.install(model)
+    func settle() async throws {
+        let deadline = ContinuousClock.now + .seconds(5)
+        while renderer.frameInFlight && ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(1)) }
+        try #require(!renderer.frameInFlight)
+    }
+    func draw() async throws -> Data {
+        frames.withLock { $0.removeAll() }
+        renderer.renderFrame(deltaTime: 1 / 30)
+        try await settle()
+        return try #require(frames.withLock { $0.last })
+    }
+    let stock = try await draw()
+    #expect(renderer.occlusion == nil)
+    renderer.light.occlusion = 1
+    let shaded = try await draw()
+    #expect(renderer.occlusion != nil)
+    #expect(stride(from: 3, to: stock.count, by: 4).allSatisfy { stock[$0] == shaded[$0] })
+    #expect(zip(stock, shaded).contains { Int($0) - Int($1) > 10 })
+    renderer.light.occlusion = 0
+    #expect(try await draw() == stock)
+    #expect(renderer.occlusion == nil)
+    // A fully discarded card must be indistinguishable from removing its geometry, even in camera depth.
+    renderer.light.occlusion = 1
+    _ = try await draw()
+    model.setMaterialColor([1, 1, 1, 0], for: .color, ofMaterial: 1)
+    let masked = try await draw()
+    func meshes(_ e: Entity) -> [Entity] {
+        (e.components[ModelComponent.self] == nil ? [] : [e]) + e.children.flatMap(meshes)
+    }
+    let card = try #require(meshes(model).first { e in
+        e.components[ModelComponent.self]?.materials.contains {
+            if $0 is UnlitMaterial || $0 is PhysicallyBasedMaterial { return true }
+            guard let material = $0 as? CustomMaterial else { return false }
+            return ["mtoonCutoutSurface", "shadowCutoutSurface"].contains(material.program.surfaceShader.name)
+        } == true
+    })
+    card.isEnabled = false
+    let loneSheet = try await draw()
+    #expect(loneSheet == masked)
+    renderer.light.occlusion = 0
+    let unoccluded = try await draw()
+    #expect(Set(stride(from: 0, to: unoccluded.count, by: 4).lazy.map { unoccluded[$0] }).count > 2)
+    let changed = zip(unoccluded, loneSheet).filter { $0 != $1 }.count
+    #expect(changed == 0, "An isolated flat sheet must not occlude its own silhouette.")
+
+    for unload in [false, true] {
+        frames.withLock { $0.removeAll() }
+        renderer.light.occlusion = 0.5
+        renderer.renderFrame(deltaTime: 1 / 30)
+        let deadline = ContinuousClock.now + .seconds(5)
+        while renderer.occlusion == nil && renderer.frameInFlight && ContinuousClock.now < deadline { await Task.yield() }
+        try #require(renderer.frameInFlight && renderer.occlusion != nil)
+        if unload { renderer.unload() }
+        else { await #expect(throws: (any Error).self) { try await renderer.load(URL(fileURLWithPath: "/no-such-model")) } }
+        try await settle()
+        #expect(frames.withLock { $0.isEmpty })
+        renderer.light.occlusion = 0
+    }
+    #expect(renderer.occlusion == nil)
 }
