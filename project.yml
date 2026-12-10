@@ -71,3 +71,38 @@ targets:
       configs:
         Release:
           PROVISIONING_PROFILE_SPECIFIER: vutusi Camera Extension Developer ID
+  VutusiTests:
+    type: bundle.unit-test
+    platform: macOS
+    sources:
+      - Tests
+      - Sources/App/EmissiveStrength.swift
+      - Sources/App/Tracking/TrackingEnvelope.swift
+      - Sources/App/Tracking/PackedEngine.swift
+      - Sources/App/Tracking/AvatarWriter.swift
+      - Sources/App/Tracking/CameraFraming.swift
+      - Sources/App/Tracking/TrackingSettings.swift
+      - Sources/App/Tracking/Rotation.swift
+      - Sources/Shared/CameraIdentifiers.swift
+    dependencies:
+      - package: VRMKit
+        product: VRMRealityKit
+    preBuildScripts:
+      - name: Generate Node replay reference
+        script: |
+          mkdir -p build
+          node scripts/engine-replay.mjs > build/engine-replay.json
+        inputFiles:
+          - $(SRCROOT)/scripts/esbuild.sh
+          - $(SRCROOT)/web-src/animovi
+          - $(SRCROOT)/scripts/engine-replay.mjs
+          - $(SRCROOT)/web/engine.js
+          - $(SRCROOT)/Tests/Fixtures/tracking-frames.json
+        outputFiles:
+          - $(SRCROOT)/build/engine-replay.json
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+    scheme:
+      testTargets:
+        - VutusiTests
