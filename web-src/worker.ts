@@ -1,38 +1,47 @@
-// Tracking worker: MediaPipe HolisticLandmarker plus animovi's solvers, as in
-// animovi's src/lib/worker/tracking.worker.ts. Posts the solver output, plus face
-// metrics animovi does not compute (one-eye blinks and rounded mouths); smoothing and
-// posing happen in Swift (TrackingApplier).
-//
-// MediaPipe's face blendshapes would give these directly, but their model fails on
-// WebKit's WebGL backend ("UNIMPLEMENTED" in ml_drift/gl30), so the metrics come from
-// the landmarks instead.
+// TrackingApplier still consumes landmark ratios alongside animovi's solver output.
+// Blendshapes require the MediaPipe 1.2.0 fix for https://github.com/google-ai-edge/mediapipe/issues/5576.
 
 import { FilesetResolver, HolisticLandmarker } from './vendor/vision_bundle.mjs'
 import { solveHolistic } from './animovi/solver/holistic-solver'
+import { nextDelegate, type DelegateState } from './delegate'
 
+// WebKit compiles Metal shaders per app: a cold GPU produced no blendshape frame in 40 s.
+// On the same M4 Max, CPU detected its first frame in 0.14 s and sustained 29 fps.
+let state: DelegateState = { delegate: 'CPU', failures: 0 }
 let landmarker: HolisticLandmarker | null = null
 
 async function init() {
-  // MediaPipe loads its Emscripten loader with import() in a module worker, which
-  // keeps `var ModuleFactory` module-scoped and fails with "ModuleFactory not set.".
-  // Evaluating the loader as global code first defines it on `self`.
+  try {
+    await open('initial delegate')
+  } catch (err) {
+    const reason = `${state.delegate} init: ${err}`
+    state = nextDelegate(state, 'initError')
+    await open(reason)
+  }
+}
+
+async function open(reason: string) {
+  // Module imports keep the loader's factory off self, and MediaPipe clears it after
+  // each create. Evaluate the bundled loader globally for each delegate.
   const loaderURL = new URL('vendor/wasm/vision_wasm_internal.js', import.meta.url)
   ;(0, eval)(await (await fetch(loaderURL)).text())
-
   const vision = await FilesetResolver.forVisionTasks(new URL('vendor/wasm', import.meta.url).href)
   landmarker = await HolisticLandmarker.createFromOptions(vision, {
     baseOptions: {
       modelAssetPath: new URL('vendor/holistic_landmarker.task', import.meta.url).href,
-      delegate: 'GPU',
+      delegate: state.delegate,
     },
     runningMode: 'VIDEO',
+    outputFaceBlendshapes: true,
   })
+  self.postMessage({ type: 'ready', delegate: state.delegate, reason })
 }
 
-init().then(
-  () => self.postMessage({ type: 'ready' }),
-  (e) => self.postMessage({ type: 'error', message: `init: ${e?.stack ?? e}` }),
-)
+function initFailed(err: unknown) {
+  self.postMessage({ type: 'error', fatal: true, message: `${state.delegate} init: ${err}` })
+}
+
+init().catch(initFailed)
 
 type Landmark = { x: number; y: number; z: number }
 
@@ -60,11 +69,27 @@ function faceMetrics(face: Landmark[], width: number, height: number): Record<st
   }
 }
 
-self.onmessage = (e: MessageEvent<{ bitmap: ImageBitmap; timestamp: number }>) => {
+self.onmessage = async (e: MessageEvent<{ bitmap: ImageBitmap; timestamp: number }>) => {
   const { bitmap, timestamp } = e.data
   try {
     if (!landmarker) return
-    const r = landmarker.detectForVideo(bitmap, timestamp)
+    let r
+    try {
+      r = landmarker.detectForVideo(bitmap, timestamp)
+    } catch (err) {
+      const previous = state.delegate
+      state = nextDelegate(state, 'detectError')
+      if (state.delegate === previous) throw err
+      try {
+        landmarker.close()
+      } catch (closeError) {
+        console.warn(`${previous} landmarker close:`, closeError)
+      }
+      landmarker = null
+      await open(`${previous} detect: ${err}`).catch(initFailed)
+      return
+    }
+    state = nextDelegate(state, 'success')
     const result = solveHolistic({
       face: r.faceLandmarks[0] ?? [],
       pose: r.poseLandmarks[0] ?? [],
@@ -86,7 +111,8 @@ self.onmessage = (e: MessageEvent<{ bitmap: ImageBitmap; timestamp: number }>) =
       leftHand: r.leftHandLandmarks[0] ?? [],
       rightHand: r.rightHandLandmarks[0] ?? [],
     }
-    self.postMessage({ type: 'result', result, faceMetrics: metrics, landmarks, timestamp })
+    const blendshapes = Object.fromEntries((r.faceBlendshapes[0]?.categories ?? []).map(c => [c.categoryName, c.score]))
+    self.postMessage({ type: 'result', result, blendshapes, faceMetrics: metrics, landmarks, timestamp })
   } catch (err) {
     self.postMessage({ type: 'error', message: `detect: ${err}`, timestamp })
   } finally {

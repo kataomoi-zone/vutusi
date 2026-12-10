@@ -8,7 +8,10 @@ cd "$(dirname "$0")/.."
 out="$(mktemp -d)"
 trap 'rm -rf "$out"' EXIT
 
-esbuild_args=('web-src/**/*.test.ts' --outbase=web-src --bundle --platform=node --format=esm --outdir="$out" --out-extension:.js=.mjs --log-level=warning)
+mkdir -p "$out/vendor"
+cp web-src/test/vision_bundle.mjs "$out/vendor/"
+
+esbuild_args=('web-src/**/*.test.ts' --outbase=web-src --bundle --platform=node --external:./vendor/* --format=esm --outdir="$out" --out-extension:.js=.mjs --log-level=warning)
 if command -v esbuild > /dev/null; then
   esbuild "${esbuild_args[@]}"
 else
