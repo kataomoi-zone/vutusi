@@ -82,6 +82,7 @@ targets:
       - Sources/App/Light.swift
       - Sources/App/EmissiveStrength.swift
       - Sources/App/Tracking/TrackingEnvelope.swift
+      - Sources/App/Tracking/PhoneReceiver.swift
       - Sources/App/Tracking/PackedEngine.swift
       - Sources/App/Tracking/AvatarWriter.swift
       - Sources/App/Tracking/CameraFraming.swift

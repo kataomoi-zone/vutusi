@@ -36,7 +36,7 @@ final class PackedEngine {
 
     let layout: Layout
     private let context: JSContext
-    private let observeFunction, drawFunction, recenterFunction: JSValue
+    private let observeFunction, phoneFunction, drawFunction, recenterFunction: JSValue
     private(set) var slots: [Float]
 
     var filteredBlendshapes: [String: Float] {
@@ -50,12 +50,14 @@ final class PackedEngine {
             let json = entry.invokeMethod("create", withArguments: [try Self.json(config)])?.toString(),
             js.exception == nil,
             let observe = entry.objectForKeyedSubscript("observe"), let draw = entry.objectForKeyedSubscript("draw"),
+            let phone = entry.objectForKeyedSubscript("observePhone"), !phone.isUndefined,
             let recenter = entry.objectForKeyedSubscript("recenter"), !recenter.isUndefined
         else { throw Failure(js.exception?.toString() ?? "Invalid engine bundle") }
         layout = try JSONDecoder().decode(Layout.self, from: Data(json.utf8))
         slots = Array(repeating: .nan, count: layout.size)
         context = js
         observeFunction = observe
+        phoneFunction = phone
         drawFunction = draw
         recenterFunction = recenter
     }
@@ -72,6 +74,12 @@ final class PackedEngine {
     func observe(epoch: Int, seq: Int, frame: String, timestamp: Double) throws {
         observeFunction.call(withArguments: [epoch, seq, frame, timestamp])
         if let error = context.exception { throw Failure(error.toString()) }
+    }
+
+    func observePhone(_ text: String, timestamp: Double) throws -> Bool {
+        let accepted = phoneFunction.call(withArguments: [text, timestamp])?.toBool() == true
+        if let error = context.exception { throw Failure(error.toString()) }
+        return accepted
     }
 
     func draw(now: Double, dt: Double, settings: String? = nil) throws {
