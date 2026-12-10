@@ -1,4 +1,7 @@
+import Foundation
 import simd
+
+struct Euler { let x, y, z: Float }
 
 /// ZYX Euler angles (three.js order 'ZYX': x applies first) to a quaternion.
 func quat(_ e: Euler) -> simd_quatf {
@@ -18,9 +21,22 @@ func euler(_ q: simd_quatf) -> Euler {
         z: atan2(2 * (w * z + x * y), 1 - 2 * (y * y + z * z)))
 }
 
-/// The rotation taking the orthonormal pair `from` onto `to` (same handedness).
-func rotation(from: (SIMD3<Float>, SIMD3<Float>), to: (SIMD3<Float>, SIMD3<Float>)) -> simd_quatf {
-    let local = simd_float3x3(from.0, from.1, cross(from.0, from.1))
-    let world = simd_float3x3(to.0, to.1, cross(to.0, to.1))
-    return simd_quatf(world * local.transpose)
+func loadHeadFront(_ defaults: UserDefaults) -> simd_quatf {
+    if let v = (defaults.array(forKey: "headFront") as? [NSNumber])?.map(\.floatValue), v.count == 4, v.allSatisfy(\.isFinite) {
+        let q = simd_quatf(ix: v[0], iy: v[1], iz: v[2], r: v[3])
+        if q.length.isFinite && q.length > 0 { return q.normalized }
+    }
+    return .identity
+}
+
+extension simd_quatf {
+    static let identity = simd_quatf(ix: 0, iy: 0, iz: 0, r: 1)
+    var frontDescription: String {
+        let head = euler(self)
+        if head.x == 0 && head.y == 0 && head.z == 0 { return "Straight" }
+        func degrees(_ x: Float) -> Int { Int((x * 180 / .pi).rounded()) }
+        let tilt = degrees(head.z)
+        return "pitch \(degrees(head.x))° yaw \(degrees(head.y))°" + (tilt == 0 ? "" : " roll \(tilt)°")
+    }
+    var components: [Float] { [imag.x, imag.y, imag.z, real] }
 }

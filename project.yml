@@ -77,8 +77,25 @@ targets:
     sources:
       - Tests
       - Sources/App/EmissiveStrength.swift
-      - Sources/App/Tracking/HolisticResult.swift
+      - Sources/App/Tracking/TrackingEnvelope.swift
+      - Sources/App/Tracking/PackedEngine.swift
+      - Sources/App/Tracking/AvatarWriter.swift
+      - Sources/App/Tracking/TrackingSettings.swift
       - Sources/App/Tracking/Rotation.swift
+    dependencies:
+      - package: VRMKit
+        product: VRMRealityKit
+    preBuildScripts:
+      - name: Generate Node replay reference
+        script: |
+          mkdir -p build
+          node scripts/engine-replay.mjs > build/engine-replay.json
+        inputFiles:
+          - $(SRCROOT)/scripts/engine-replay.mjs
+          - $(SRCROOT)/web/engine.js
+          - $(SRCROOT)/Tests/Fixtures/tracking-frames.json
+        outputFiles:
+          - $(SRCROOT)/build/engine-replay.json
     settings:
       base:
         GENERATE_INFOPLIST_FILE: YES

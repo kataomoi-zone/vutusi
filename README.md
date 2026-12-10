@@ -5,7 +5,7 @@
 
 A macOS menu bar app that exposes a VRM avatar as a virtual camera (`Vutusi Camera`) for Google Meet, Slack and other video apps.
 
-Requires macOS 15 or later. The face, body and hand tracking runs [animovi](https://github.com/motoki317/animovi)'s solvers on MediaPipe.
+Requires macOS 15 or later. The face, body and hand tracking runs [animovi](https://github.com/motoki317/animovi)'s tracking engine on MediaPipe detections. Models with Perfect Sync expressions can follow individual facial movements; other models use the available VRM presets.
 
 ## Install
 
@@ -50,9 +50,12 @@ Requirements:
 ```sh
 scripts/dev.sh   # generate project, build, install to /Applications, launch
 scripts/logs.sh  # tail logs of the app and the Camera Extension
-scripts/test-web.sh  # test the tracking solvers (web-src) with Node
+scripts/test-web.sh  # test the tracking worker and delegate fallback with Node
+scripts/build-web.sh # bundle the engine for the Swift tests and app
 xcodegen generate && xcodebuild test -scheme VutusiTests -destination 'platform=macOS' CODE_SIGNING_ALLOWED=NO
 ```
+
+To update the vendored engine and worker code, run `scripts/sync-animovi.sh <animovi-commit>` with Node, npm and esbuild on PATH. CI repeats the sync and checks for changes.
 
 `vutusi.xcodeproj` is generated from `project.yml`; edit `project.yml` instead.
 
