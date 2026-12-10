@@ -6,6 +6,7 @@ import type { CameraFollow, FollowSmoothing } from '../camera/follow-controls'
 import type { CameraFraming } from '../camera/framing'
 import { BASE_VIEW, ViewpointFollower, type FollowState } from '../camera/viewpoint-follower'
 import type { TrackingFrame } from '../tracking/frame-buffer'
+import { parsePhoneFace, type FaceSample } from '../tracking/ifacialmocap'
 
 export type DrawSettings = DriverSettings &
   FollowSmoothing & { cameraFollow: CameraFollow } & (
@@ -16,6 +17,7 @@ export type OnCamera = (camera: ReturnType<typeof composeCamera>['camera'], foll
 
 export class Engine {
   readonly driver: AvatarDriverCore
+  private phone?: FaceSample
   private epoch = -Infinity
   private seq = -Infinity
   private poseTracking = true
@@ -37,6 +39,14 @@ export class Engine {
     return true
   }
 
+  observePhone(text: string, timestamp: number) {
+    if (!Number.isFinite(timestamp) || (this.phone && timestamp < this.phone.timestamp)) return false
+    const face = parsePhoneFace(text)
+    if (!face) return false
+    this.phone = { timestamp, face }
+    return true
+  }
+
   draw(now: number, dt: number, settings: DrawSettings, onCamera?: OnCamera) {
     this.poseTracking = settings.parts.torso
     const state = this.follower.update(now, dt, settings.cameraFollow === 'position-and-angle', settings)
@@ -44,7 +54,7 @@ export class Engine {
     const base = 'base' in settings ? settings.base : baseCamera(settings.framing, this.metrics!, settings.aspect)
     const { camera, C } = composeCamera(base, follow)
     onCamera?.(camera, follow)
-    const driver = this.driver.update(now, dt, settings, C)
+    const driver = this.driver.update(now, dt, settings, C, this.phone)
     return { camera, C, follow, driver, detectedHead: this.driver.detectedHead }
   }
 }
