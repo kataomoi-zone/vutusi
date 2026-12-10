@@ -74,6 +74,9 @@ struct SettingsView: View {
                     if avatar.models.isEmpty { Text("None").tag("") }
                     ForEach(avatar.models, id: \.self) { Text($0).tag($0) }
                 }
+                if avatar.status == avatar.modelName, let summary = avatar.capabilitySummary {
+                    Text(summary).font(.caption).foregroundStyle(.secondary)
+                }
                 HStack {
                     Spacer()
                     Button("Remove") { avatar.removeModel(avatar.modelName) }
@@ -110,7 +113,7 @@ struct SettingsView: View {
                 }
                 LabeledContent("Front") {
                     HStack {
-                        Text(Self.degrees(avatar.headOffset))
+                        Text(avatar.headFront.frontDescription)
                             .monospacedDigit()
                             .foregroundStyle(.secondary)
                         Button("Set Current Head") { avatar.setCurrentHeadAsFront() }
@@ -228,14 +231,6 @@ struct SettingsView: View {
     }
 
     /// The head offset in whole degrees.
-    private static func degrees(_ head: PitchYawRoll) -> String {
-        // "Straight" only when unset, so a small correction that rounds to 0° still shows.
-        if head.pitch == 0 && head.yaw == 0 { return "Straight" }
-        let pitch = Int((head.pitch * 180 / .pi).rounded())
-        let yaw = Int((head.yaw * 180 / .pi).rounded())
-        return "pitch \(pitch)° yaw \(yaw)°"
-    }
-
     /// A color picker's binding onto sRGB components.
     private func color(_ components: Binding<[Float]>) -> Binding<Color> {
         Binding {
