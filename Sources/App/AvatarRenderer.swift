@@ -9,51 +9,25 @@ import os
 
 private let logger = Logger(subsystem: logSubsystem, category: "AvatarRenderer")
 
-/// How much of the model the camera shows.
-struct Framing: Equatable {
-    /// 1 shows from the top of the model down to the hips; 0.5 about the full body for
-    /// grown-up proportions, higher values close in on the face.
-    var zoom: Float = 1
-    /// Moves the model up (positive) or down in the frame, in frame heights.
-    var offset: Float = 0
-}
-
-/// The light MToon shades the model with.
-struct Light: Equatable {
-    /// Degrees from straight in front of the model: positive comes from the viewer's right.
-    var azimuth: Float = 15
-    /// Degrees above the horizon.
-    var elevation: Float = 25
-    /// sRGB components.
-    var color: [Float] = [1, 1, 1]
-    var intensity: Float = 1
-}
-
 /// Draws the avatar offscreen into IOSurface-backed BGRA pixel buffers, the format the
 /// Camera Extension streams, at a fixed rate while running.
 @MainActor
 final class AvatarRenderer {
-    private static let fieldOfViewDegrees: Float = 30
-
     private let device: MTLDevice
     private let renderer: RealityRenderer
     private let camera = Entity()
     private let pool: CVPixelBufferPool
     private var model: VRMEntity?
-    private var applier: TrackingApplier?
-    /// 0 (none) to 1; see TrackingApplier.smoothing.
-    var smoothing = TrackingApplier.defaultSmoothing {
-        didSet { applier?.smoothing = smoothing }
-    }
-    var trackedParts = Set(TrackingPart.allCases) {
-        didSet { applier?.trackedParts = trackedParts }
-    }
-    /// See TrackingApplier.headOffset.
-    var headOffset = PitchYawRoll(pitch: 0, yaw: 0, roll: 0) {
-        didSet { applier?.headOffset = headOffset }
-    }
-    /// See TrackingApplier.detectedHead.
-    var detectedHead: PitchYawRoll? { applier?.detectedHead }
+    var onCameraMetrics: ((AvatarCameraSpace) -> Void)?
+    var onEngineState: ((_ error: String?, _ capabilities: String?) -> Void)?
+    private var writer: AvatarWriter?
+    var onTrackingDraw: ((PackedEngine?, Double) -> Void)?
+    var settings = TrackingSettings() { didSet { settingsDirty = true } }
+    private var settingsDirty = true
+    private var captureClock = CaptureClock()
+    private var drawClock = DrawClock()
+    var detectedHead: simd_quatf? { writer?.detectedHead }
+    var trackingDelegate = "unknown"
     private var stats = TrackingStats()
     /// The newest tracking result not yet rendered: when it arrived, and the page's latency.
     private var unrenderedResult: (arrived: ContinuousClock.Instant, pageMs: Double)?
@@ -63,10 +37,6 @@ final class AvatarRenderer {
     private let commandQueue: MTLCommandQueue
     /// The background image scaled to the frame, copied into each frame before the model.
     private var backgroundTexture: MTLTexture?
-
-    var framing = Framing() {
-        didSet { if let model { frame(model) } }
-    }
 
     var light = Light() {
         didSet { if let model { shade(model) } }
@@ -97,9 +67,10 @@ final class AvatarRenderer {
         renderer.cameraSettings.isToneMappingEnabled = false
 
         var cameraComponent = PerspectiveCameraComponent(
-            near: 0.01, far: 100, fieldOfViewInDegrees: Self.fieldOfViewDegrees)
+            near: 0.01, far: 100, fieldOfViewInDegrees: CameraFraming.fieldOfViewDegrees)
         cameraComponent.fieldOfViewOrientation = .vertical
         camera.components.set(cameraComponent)
+        camera.position = [0, 1.4, 2]
         renderer.entities.append(camera)
         renderer.activeCamera = camera
     }
@@ -125,11 +96,14 @@ final class AvatarRenderer {
         if let old = self.model { renderer.entities.remove(old) }
         renderer.entities.append(model)
         self.model = model
-        applier = TrackingApplier(model: model)
-        applier?.smoothing = smoothing
-        applier?.trackedParts = trackedParts
-        applier?.headOffset = headOffset
-        frame(model)
+        writer = nil
+        do {
+            let writer = try AvatarWriter(model: model, script: Bundle.main.resourceURL!.appendingPathComponent("web/engine.js"),
+                onMetrics: onCameraMetrics)
+            self.writer = writer
+            settingsDirty = true
+            onEngineState?(nil, writer.capabilitySummary)
+        } catch { stopTracking(error) }
         logger.info("loaded \(url.lastPathComponent, privacy: .public)")
     }
 
@@ -137,22 +111,41 @@ final class AvatarRenderer {
         loadGeneration += 1
         if let model { renderer.entities.remove(model) }
         model = nil
-        applier = nil
+        writer = nil
+        onEngineState?(nil, nil)
     }
 
-    /// Poses the model from a tracking result; the next rendered frame shows it.
-    func apply(_ result: HolisticResult, faceMetrics: [String: Float], jsLatencyMs: Double) {
-        applier?.update(result, faceMetrics: faceMetrics)
-        unrenderedResult = (.now, jsLatencyMs)
-        stats.record(result, faceMetrics: faceMetrics, settings: settingsSummary)
+    private func stopTracking(_ error: Error) {
+        writer?.clearExpressions()
+        writer = nil
+        if let model {
+            let target = model.humanoid.node(for: .head)?.position(relativeTo: nil) ?? [0, 1.4, 0]
+            camera.look(at: target, from: target + model.frontDirection * 2, relativeTo: nil)
+        }
+        let message = "Tracking engine disabled: \(error.localizedDescription)"
+        logger.error("\(message, privacy: .public)")
+        onEngineState?(message, nil)
+    }
+
+    func recenter() {
+        do { try writer?.engine.recenter() } catch { stopTracking(error) }
+    }
+
+    func observe(_ envelope: TrackingEnvelope, received: Double) {
+        let latency = envelope.latency
+        do { try writer?.engine.observe(epoch: envelope.epoch, seq: envelope.seq, frame: envelope.frame, timestamp: captureClock.hostTime(envelope, received: received)) }
+        catch { stopTracking(error) }
+        unrenderedResult = (.now, latency)
+        stats.record(envelope, settings: settingsSummary)
     }
 
     /// The settings that change how tracking moves the avatar, for the log.
     private var settingsSummary: String {
-        let degrees = { (radians: Float) in Int((radians * 180 / .pi).rounded()) }
-        return String(format: "smoothing %.2f", smoothing)
-            + " follow \(trackedParts.map(\.rawValue).sorted().joined(separator: ","))"
-            + " front pitch \(degrees(headOffset.pitch))° yaw \(degrees(headOffset.yaw))°"
+        return "delegate \(trackingDelegate) " + String(format: "smoothing %.2f", settings.smoothing)
+            + " follow \(settings.trackedParts.map(\.rawValue).sorted().joined(separator: ","))"
+            + " cameraFollow \(settings.follow.cameraFollow.rawValue)"
+            + String(format: " positionSmoothing %.2f s angleSmoothing %.2f s", settings.follow.positionSmoothing, settings.follow.angleSmoothing)
+            + " front \(settings.headFront.frontDescription)"
     }
 
     func setRunning(_ running: Bool) {
@@ -174,7 +167,7 @@ final class AvatarRenderer {
     /// A solid background, as sRGB components.
     func setBackground(red: Float, green: Float, blue: Float) {
         backgroundTexture = nil
-        renderer.cameraSettings.colorBackground = .color(Self.background(red: red, green: green, blue: blue))
+        renderer.cameraSettings.colorBackground = .color(CameraFrameFormat.background(red: red, green: green, blue: blue))
     }
 
     /// An image background, scaled to fill the frame and cropped.
@@ -201,8 +194,7 @@ final class AvatarRenderer {
             x: (CGFloat(width) - size.width) / 2, y: (CGFloat(height) - size.height) / 2,
             width: size.width, height: size.height))
 
-        let descriptor = MTLTextureDescriptor.texture2DDescriptor(
-            pixelFormat: .bgra8Unorm, width: width, height: height, mipmapped: false)
+        let descriptor = CameraFrameFormat.descriptor(width: width, height: height)
         guard let texture = device.makeTexture(descriptor: descriptor) else { throw CocoaError(.featureUnsupported) }
         texture.replace(region: MTLRegionMake2D(0, 0, width, height), mipmapLevel: 0, withBytes: bytes, bytesPerRow: width * 4)
         backgroundTexture = texture
@@ -211,32 +203,9 @@ final class AvatarRenderer {
     }
 
     private func shade(_ model: VRMEntity) {
-        // Where the light comes from, in the model's frame: its front, the viewer's right
-        // (the model's left), and up. MToon takes the direction from the surface toward
-        // the light, so the source direction goes in as is.
-        let front = model.frontDirection
-        let up = SIMD3<Float>(0, 1, 0)
-        let right = cross(up, front)
-        let azimuth = light.azimuth * .pi / 180, elevation = light.elevation * .pi / 180
-        let source = front * cos(azimuth) * cos(elevation) + right * sin(azimuth) * cos(elevation) + up * sin(elevation)
-        model.setMToonLightDirection(normalize(source))
-        let c = light.color
-        model.setMToonLightColor(SIMD3<Float>(c[0], c[1], c[2]) * light.intensity)
-    }
-
-    /// Keeps the top of the model near the top of the frame and scales from the
-    /// top-to-hips span. The top comes from the model's bounds, not the head bone, which
-    /// sits at the bottom of the head and misses large (chibi) heads.
-    private func frame(_ model: VRMEntity) {
-        let head = model.humanoid.node(for: .head)?.position(relativeTo: nil) ?? SIMD3<Float>(0, 1.4, 0)
-        let hips = model.humanoid.node(for: .hips)?.position(relativeTo: nil) ?? SIMD3<Float>(0, 0.9, 0)
-        let top = max(model.visualBounds(relativeTo: nil).max.y, head.y)
-        let visibleHeight = max(top - hips.y, 0.1) * 1.2 / max(framing.zoom, 0.1)
-        // 5% margin above the top, then the user's offset.
-        let target = SIMD3<Float>(
-            head.x, top - visibleHeight * 0.45 - framing.offset * visibleHeight, head.z)
-        let distance = visibleHeight / 2 / tan(Self.fieldOfViewDegrees / 2 * .pi / 180)
-        camera.look(at: target, from: target + model.frontDirection * distance, relativeTo: nil)
+        model.setMToonLightDirection(light.direction(front: model.frontDirection))
+        model.setMToonLightColor(light.directColor)
+        model.setMToonAmbientColor(light.ambientColor)
     }
 
     private func renderFrame(deltaTime: TimeInterval) {
@@ -245,8 +214,7 @@ final class AvatarRenderer {
         guard CVPixelBufferPoolCreatePixelBuffer(kCFAllocatorDefault, pool, &pixelBuffer) == kCVReturnSuccess,
               let pixelBuffer,
               let surface = CVPixelBufferGetIOSurface(pixelBuffer)?.takeUnretainedValue() else { return }
-        let descriptor = MTLTextureDescriptor.texture2DDescriptor(
-            pixelFormat: .bgra8Unorm, width: width, height: height, mipmapped: false)
+        let descriptor = CameraFrameFormat.descriptor(width: width, height: height)
         descriptor.usage = [.renderTarget, .shaderRead, .shaderWrite]
         descriptor.storageMode = .shared
         guard let texture = device.makeTexture(descriptor: descriptor, iosurface: surface, plane: 0) else { return }
@@ -259,7 +227,18 @@ final class AvatarRenderer {
             commands.waitUntilCompleted()
         }
 
-        model?.update(deltaTime: deltaTime)
+        let now = TrackingEnvelope.now
+        let dt = drawClock.advance(to: now, initial: deltaTime)
+        if let writer {
+            do {
+                try writer.engine.draw(now: now, dt: dt, settings: settingsDirty ? settings.json() : nil)
+                settingsDirty = false
+                camera.transform = writer.cameraTransform
+                writer.apply()
+            } catch { stopTracking(error) }
+        }
+        onTrackingDraw?(writer?.engine, now)
+        model?.update(deltaTime: dt)
         frameInFlight = true
         let result = unrenderedResult
         unrenderedResult = nil
@@ -267,7 +246,7 @@ final class AvatarRenderer {
         nonisolated(unsafe) let frame = pixelBuffer
         do {
             let output = try RealityRenderer.CameraOutput(.singleProjection(colorTexture: texture))
-            try renderer.updateAndRender(deltaTime: deltaTime, cameraOutput: output, onComplete: { [onFrame, weak self] _ in
+            try renderer.updateAndRender(deltaTime: dt, cameraOutput: output, onComplete: { [onFrame, weak self] _ in
                 onFrame(frame)
                 Task { @MainActor in
                     self?.frameInFlight = false
@@ -279,18 +258,6 @@ final class AvatarRenderer {
             logger.error("render failed: \(error.localizedDescription, privacy: .public)")
         }
     }
-
-    /// RealityKit writes the background as linear values into the BGRA (non-sRGB) target,
-    /// which video apps read as sRGB, so the color is sRGB-encoded once more to come out as given.
-    private static func background(red: Float, green: Float, blue: Float) -> CGColor {
-        func encode(_ c: Float) -> CGFloat {
-            CGFloat(c <= 0.0031308 ? 12.92 * c : 1.055 * pow(c, 1 / 2.4) - 0.055)
-        }
-        // Tagged Display P3 so RealityKit keeps the numbers (see GLTFOutputColorSpace.sRGB).
-        return CGColor(
-            colorSpace: CGColorSpace(name: CGColorSpace.displayP3)!,
-            components: [encode(red), encode(green), encode(blue), 1])!
-    }
 }
 
 /// Tracking rate, detection rates, latency and the tracking settings, logged every few seconds.
@@ -301,22 +268,17 @@ private struct TrackingStats {
     private var start = ContinuousClock.now
     private var results = 0
     private var face = 0, pose = 0, leftHand = 0, rightHand = 0, leftArm = 0, rightArm = 0
+    private var blendshapes = 0
     private var totalsMs: [Double] = []
-    private var ranges: [String: [Float]] = [:]
-
-    mutating func record(_ result: HolisticResult, faceMetrics metrics: [String: Float], settings: String) {
-        for (name, value) in metrics { ranges[name, default: []].append(value) }
-        if let spine = result.pose?.spine {
-            ranges["spineYaw", default: []].append(spine.yaw)
-            ranges["spineRoll", default: []].append(spine.roll)
-        }
+    mutating func record(_ frame: TrackingEnvelope, settings: String) {
         results += 1
-        if result.face != nil { face += 1 }
-        if result.pose != nil { pose += 1 }
-        if result.leftHand != nil { leftHand += 1 }
-        if result.rightHand != nil { rightHand += 1 }
-        if result.pose?.leftArm != nil { leftArm += 1 }
-        if result.pose?.rightArm != nil { rightArm += 1 }
+        if frame.hasBlendshapes { blendshapes += 1 }
+        if frame.detected.face { face += 1 }
+        if frame.detected.body { pose += 1 }
+        if frame.detected.leftHand { leftHand += 1 }
+        if frame.detected.rightHand { rightHand += 1 }
+        if frame.detected.leftArm { leftArm += 1 }
+        if frame.detected.rightArm { rightArm += 1 }
         flushIfDue(settings: settings)
     }
 
@@ -328,57 +290,15 @@ private struct TrackingStats {
         let elapsed = ContinuousClock.now - start
         guard elapsed >= .seconds(5) else { return }
         let rate = String(format: "%.1f", Double(results) / (elapsed / .seconds(1)))
-        let detected = [face, pose, leftHand, rightHand, leftArm, rightArm].map { $0 * 100 / results }
+        let detected = [face, pose, leftHand, rightHand, leftArm, rightArm, blendshapes].map { $0 * 100 / results }
         let sorted = totalsMs.sorted()
         let median = sorted.isEmpty ? 0 : Int(sorted[sorted.count / 2])
         let p95 = sorted.isEmpty ? 0 : Int(sorted[sorted.count * 95 / 100])
-        // min / median / max of each face metric, to set TrackingApplier's ranges from,
-        // and of the spine angles the solver hands the avatar, in radians.
-        let metrics = ranges.keys.sorted().map { name in
-            let v = ranges[name]!.sorted()
-            return String(format: "%@ %.2f/%.2f/%.2f", name, v.first!, v[v.count / 2], v.last!)
-        }.joined(separator: ", ")
         logger.info("""
-            tracking \(rate, privacy: .public)/s, detected face \(detected[0])% pose \(detected[1])% \
+            tracking \(rate, privacy: .public)/s, detected face \(detected[0])% pose \(detected[1])% blendshapes \(detected[6])% \
             hand left \(detected[2])% right \(detected[3])% arm left \(detected[4])% right \(detected[5])%, latency median \(median) ms p95 \(p95) ms; \
-            \(metrics, privacy: .public); \(settings, privacy: .public)
+            \(settings, privacy: .public)
             """)
         self = TrackingStats()
     }
-}
-
-/// VRMKit ignores KHR_materials_emissive_strength, so a material exported as
-/// emissiveFactor [1,1,1] with strength 0 (VRM Add-on for Blender) renders solid white.
-/// Multiplies the strength into emissiveFactor in the GLB's JSON chunk.
-/// Drop this once VRMKit applies the extension itself.
-func bakeEmissiveStrength(_ glb: Data) throws -> Data {
-    func u32(_ offset: Int) -> Int {
-        Int(glb.subdata(in: offset..<offset + 4).withUnsafeBytes { $0.loadUnaligned(as: UInt32.self) })
-    }
-    // GLB: 12-byte header, then the JSON chunk (length, type, payload), then the rest.
-    // Anything else is left for VRMKit to reject with an error instead of trapping here.
-    guard glb.count > 20, glb.prefix(4) == Data("glTF".utf8), 20 + u32(12) <= glb.count else { return glb }
-    let jsonRange = 20..<20 + u32(12)
-    guard var json = try JSONSerialization.jsonObject(with: glb.subdata(in: jsonRange)) as? [String: Any],
-          var materials = json["materials"] as? [[String: Any]] else { return glb }
-    var changed = false
-    for i in materials.indices {
-        guard let factor = materials[i]["emissiveFactor"] as? [Double],
-              let ext = materials[i]["extensions"] as? [String: Any],
-              let strength = (ext["KHR_materials_emissive_strength"] as? [String: Any])?["emissiveStrength"] as? Double
-        else { continue }
-        materials[i]["emissiveFactor"] = factor.map { $0 * strength }
-        changed = true
-    }
-    guard changed else { return glb }
-    json["materials"] = materials
-    var newJSON = try JSONSerialization.data(withJSONObject: json)
-    newJSON.append(contentsOf: [UInt8](repeating: 0x20, count: (4 - newJSON.count % 4) % 4))
-
-    func le(_ value: Int) -> Data { withUnsafeBytes(of: UInt32(value).littleEndian) { Data($0) } }
-    let rest = glb.subdata(in: jsonRange.upperBound..<glb.count)
-    var out = glb.subdata(in: 0..<8)  // magic + version
-    out += le(12 + 8 + newJSON.count + rest.count)
-    out += le(newJSON.count) + glb.subdata(in: 16..<20) + newJSON + rest
-    return out
 }
