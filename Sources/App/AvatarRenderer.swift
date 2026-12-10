@@ -138,6 +138,10 @@ final class AvatarRenderer {
         onEngineState?(message, nil)
     }
 
+    func recenter() {
+        do { try writer?.engine.recenter() } catch { stopTracking(error) }
+    }
+
     func observe(_ envelope: TrackingEnvelope, received: Double) {
         let latency = envelope.latency
         do { try writer?.engine.observe(epoch: envelope.epoch, seq: envelope.seq, frame: envelope.frame, timestamp: captureClock.hostTime(envelope, received: received)) }
@@ -150,6 +154,8 @@ final class AvatarRenderer {
     private var settingsSummary: String {
         return "delegate \(trackingDelegate) " + String(format: "smoothing %.2f", settings.smoothing)
             + " follow \(settings.trackedParts.map(\.rawValue).sorted().joined(separator: ","))"
+            + " cameraFollow \(settings.follow.cameraFollow.rawValue)"
+            + String(format: " positionSmoothing %.2f s angleSmoothing %.2f s", settings.follow.positionSmoothing, settings.follow.angleSmoothing)
             + " front \(settings.headFront.frontDescription)"
     }
 
