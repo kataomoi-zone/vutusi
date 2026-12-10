@@ -54,6 +54,7 @@ final class AvatarRenderer {
     }
     /// See TrackingApplier.detectedHead.
     var detectedHead: PitchYawRoll? { applier?.detectedHead }
+    var trackingDelegate = "unknown"
     private var stats = TrackingStats()
     /// The newest tracking result not yet rendered: when it arrived, and the page's latency.
     private var unrenderedResult: (arrived: ContinuousClock.Instant, pageMs: Double)?
@@ -141,16 +142,16 @@ final class AvatarRenderer {
     }
 
     /// Poses the model from a tracking result; the next rendered frame shows it.
-    func apply(_ result: HolisticResult, faceMetrics: [String: Float], jsLatencyMs: Double) {
+    func apply(_ result: HolisticResult, faceMetrics: [String: Float], hasBlendshapes: Bool, jsLatencyMs: Double) {
         applier?.update(result, faceMetrics: faceMetrics)
         unrenderedResult = (.now, jsLatencyMs)
-        stats.record(result, faceMetrics: faceMetrics, settings: settingsSummary)
+        stats.record(result, faceMetrics: faceMetrics, hasBlendshapes: hasBlendshapes, settings: settingsSummary)
     }
 
     /// The settings that change how tracking moves the avatar, for the log.
     private var settingsSummary: String {
         let degrees = { (radians: Float) in Int((radians * 180 / .pi).rounded()) }
-        return String(format: "smoothing %.2f", smoothing)
+        return "delegate \(trackingDelegate) " + String(format: "smoothing %.2f", smoothing)
             + " follow \(trackedParts.map(\.rawValue).sorted().joined(separator: ","))"
             + " front pitch \(degrees(headOffset.pitch))° yaw \(degrees(headOffset.yaw))°"
     }
@@ -301,16 +302,18 @@ private struct TrackingStats {
     private var start = ContinuousClock.now
     private var results = 0
     private var face = 0, pose = 0, leftHand = 0, rightHand = 0, leftArm = 0, rightArm = 0
+    private var blendshapes = 0
     private var totalsMs: [Double] = []
     private var ranges: [String: [Float]] = [:]
 
-    mutating func record(_ result: HolisticResult, faceMetrics metrics: [String: Float], settings: String) {
+    mutating func record(_ result: HolisticResult, faceMetrics metrics: [String: Float], hasBlendshapes: Bool, settings: String) {
         for (name, value) in metrics { ranges[name, default: []].append(value) }
         if let spine = result.pose?.spine {
             ranges["spineYaw", default: []].append(spine.yaw)
             ranges["spineRoll", default: []].append(spine.roll)
         }
         results += 1
+        if hasBlendshapes { blendshapes += 1 }
         if result.face != nil { face += 1 }
         if result.pose != nil { pose += 1 }
         if result.leftHand != nil { leftHand += 1 }
@@ -328,7 +331,7 @@ private struct TrackingStats {
         let elapsed = ContinuousClock.now - start
         guard elapsed >= .seconds(5) else { return }
         let rate = String(format: "%.1f", Double(results) / (elapsed / .seconds(1)))
-        let detected = [face, pose, leftHand, rightHand, leftArm, rightArm].map { $0 * 100 / results }
+        let detected = [face, pose, leftHand, rightHand, leftArm, rightArm, blendshapes].map { $0 * 100 / results }
         let sorted = totalsMs.sorted()
         let median = sorted.isEmpty ? 0 : Int(sorted[sorted.count / 2])
         let p95 = sorted.isEmpty ? 0 : Int(sorted[sorted.count * 95 / 100])
@@ -339,46 +342,10 @@ private struct TrackingStats {
             return String(format: "%@ %.2f/%.2f/%.2f", name, v.first!, v[v.count / 2], v.last!)
         }.joined(separator: ", ")
         logger.info("""
-            tracking \(rate, privacy: .public)/s, detected face \(detected[0])% pose \(detected[1])% \
+            tracking \(rate, privacy: .public)/s, detected face \(detected[0])% pose \(detected[1])% blendshapes \(detected[6])% \
             hand left \(detected[2])% right \(detected[3])% arm left \(detected[4])% right \(detected[5])%, latency median \(median) ms p95 \(p95) ms; \
             \(metrics, privacy: .public); \(settings, privacy: .public)
             """)
         self = TrackingStats()
     }
-}
-
-/// VRMKit ignores KHR_materials_emissive_strength, so a material exported as
-/// emissiveFactor [1,1,1] with strength 0 (VRM Add-on for Blender) renders solid white.
-/// Multiplies the strength into emissiveFactor in the GLB's JSON chunk.
-/// Drop this once VRMKit applies the extension itself.
-func bakeEmissiveStrength(_ glb: Data) throws -> Data {
-    func u32(_ offset: Int) -> Int {
-        Int(glb.subdata(in: offset..<offset + 4).withUnsafeBytes { $0.loadUnaligned(as: UInt32.self) })
-    }
-    // GLB: 12-byte header, then the JSON chunk (length, type, payload), then the rest.
-    // Anything else is left for VRMKit to reject with an error instead of trapping here.
-    guard glb.count > 20, glb.prefix(4) == Data("glTF".utf8), 20 + u32(12) <= glb.count else { return glb }
-    let jsonRange = 20..<20 + u32(12)
-    guard var json = try JSONSerialization.jsonObject(with: glb.subdata(in: jsonRange)) as? [String: Any],
-          var materials = json["materials"] as? [[String: Any]] else { return glb }
-    var changed = false
-    for i in materials.indices {
-        guard let factor = materials[i]["emissiveFactor"] as? [Double],
-              let ext = materials[i]["extensions"] as? [String: Any],
-              let strength = (ext["KHR_materials_emissive_strength"] as? [String: Any])?["emissiveStrength"] as? Double
-        else { continue }
-        materials[i]["emissiveFactor"] = factor.map { $0 * strength }
-        changed = true
-    }
-    guard changed else { return glb }
-    json["materials"] = materials
-    var newJSON = try JSONSerialization.data(withJSONObject: json)
-    newJSON.append(contentsOf: [UInt8](repeating: 0x20, count: (4 - newJSON.count % 4) % 4))
-
-    func le(_ value: Int) -> Data { withUnsafeBytes(of: UInt32(value).littleEndian) { Data($0) } }
-    let rest = glb.subdata(in: jsonRange.upperBound..<glb.count)
-    var out = glb.subdata(in: 0..<8)  // magic + version
-    out += le(12 + 8 + newJSON.count + rest.count)
-    out += le(newJSON.count) + glb.subdata(in: 16..<20) + newJSON + rest
-    return out
 }
