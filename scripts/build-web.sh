@@ -1,11 +1,5 @@
 #!/usr/bin/env bash
-# Prepare web/, the tracking page bundled into the app as is: download MediaPipe
-# into web/vendor/ and compile web-src/worker.ts with animovi's solvers into
-# web/worker.js. Both outputs are gitignored. The MediaPipe version and model match
-# animovi's (src/lib/mediapipe/constants.ts) so tracking behaves the same.
-#
-# Sources stay in web-src/ so that only what the page loads ships in the app; the
-# licenses of what the app redistributes ship as web/LICENSE-*.txt.
+# MediaPipe stays on the page; the DOM-free engine runs in a native JSContext.
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
@@ -40,9 +34,5 @@ fi
   exit 1
 }
 
-esbuild_args=(web-src/worker.ts --bundle --format=esm --external:./vendor/* --outfile=web/worker.js --log-level=warning)
-if command -v esbuild > /dev/null; then
-  esbuild "${esbuild_args[@]}"
-else
-  nix shell nixpkgs#esbuild -c esbuild "${esbuild_args[@]}"
-fi
+scripts/esbuild.sh web-src/worker.ts --format=esm --external:./vendor/* --outfile=web/worker.js
+scripts/esbuild.sh web-src/animovi/src/lib/engine/entry.ts --platform=neutral --format=iife --global-name=Animovi --outfile=web/engine.js
