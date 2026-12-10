@@ -41,7 +41,8 @@ worker.onmessage = (e) => {
 // what the solvers made of the arms, to tell a misread from a bad solve.
 const canvas = document.getElementById('overlay')
 const ctx = canvas.getContext('2d')
-const hud = document.getElementById('hud')
+const arms = document.getElementById('arms')
+const blendshapes = document.getElementById('blendshapes')
 let overlay = false
 // The subject's left (pose 11/13/15, leftHand) and right.
 const LEFT_COLOR = '#ff9f1c'
@@ -53,7 +54,8 @@ const VISIBLE = 0.5
 
 function clearOverlay() {
   ctx.clearRect(0, 0, canvas.width, canvas.height)
-  hud.textContent = ''
+  arms.textContent = ''
+  blendshapes.textContent = ''
 }
 
 function draw(landmarks, result) {
@@ -97,7 +99,7 @@ function draw(landmarks, result) {
     return p ? `pose wrist vis ${(p.visibility ?? 0).toFixed(2)} at (${p.x.toFixed(2)}, ${p.y.toFixed(2)})` : 'no pose'
   }
   const on = (v) => (v ? 'on ' : 'off')
-  hud.textContent = [
+  arms.textContent = [
     `left  arm ${on(result.body?.leftArm)} hand ${on(result.leftHand)} ${wrist(15)}`,
     `right arm ${on(result.body?.rightArm)} hand ${on(result.rightHand)} ${wrist(16)}`,
   ].join('\n')
@@ -194,6 +196,14 @@ window.vutusi = {
     // The last frame's landmarks would stay over a black or another camera's image.
     clearOverlay()
     post({ type: 'camera', on: false })
+  },
+  setBlendshapes(values) {
+    if (!overlay || !running) return
+    blendshapes.replaceChildren(...Object.keys(values).sort().map((name) => {
+      const cell = document.createElement('span')
+      cell.textContent = `${name} ${values[name].toFixed(2)}`
+      return cell
+    }))
   },
   setOverlay(on) {
     overlay = on

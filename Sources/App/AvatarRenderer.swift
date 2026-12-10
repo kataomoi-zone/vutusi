@@ -42,6 +42,7 @@ final class AvatarRenderer {
     private var model: VRMEntity?
     var onEngineState: ((_ error: String?, _ capabilities: String?) -> Void)?
     private var writer: AvatarWriter?
+    var onTrackingDraw: ((PackedEngine?, Double) -> Void)?
     var settings = TrackingSettings() { didSet { settingsDirty = true } }
     private var settingsDirty = true
     private var captureClock = CaptureClock()
@@ -273,6 +274,7 @@ final class AvatarRenderer {
                 writer.apply()
             } catch { stopTracking(error) }
         }
+        onTrackingDraw?(writer?.engine, now)
         model?.update(deltaTime: dt)
         frameInFlight = true
         let result = unrenderedResult

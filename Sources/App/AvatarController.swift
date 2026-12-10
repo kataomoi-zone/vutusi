@@ -218,6 +218,7 @@ final class AvatarController {
             // Checked first: assigning on every result would redraw the menu 25 times a second.
             if self?.pageError != nil { self?.pageError = nil }
         }
+        renderer?.onTrackingDraw = { [weak tracker] engine, now in tracker?.updateHUD(engine, at: now) }
         tracker?.cameraName = cameraName
         tracker?.onDelegate = { [renderer] in renderer?.trackingDelegate = $0 }
         tracker?.onHide = { [weak self] in self?.showsCameraView = false }

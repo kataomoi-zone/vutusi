@@ -21,6 +21,7 @@ final class WebTracker: NSObject, WKScriptMessageHandler, WKUIDelegate, WKNaviga
     private var loaded = false
     private var wantsRunning = false
     private var isVisible = false
+    private var hudClock = CameraHUDClock()
     /// Called when the camera view's close button hides it.
     var onHide: (() -> Void)?
     var onDelegate: ((String) -> Void)?
@@ -97,6 +98,12 @@ final class WebTracker: NSObject, WKScriptMessageHandler, WKUIDelegate, WKNaviga
             hideWindow()
         }
         sendOverlay()
+    }
+
+    func updateHUD(_ engine: PackedEngine?, at now: Double) {
+        guard loaded, wantsRunning, hudClock.shouldSend(at: now, visible: isVisible) else { return }
+        webView.callAsyncJavaScript("vutusi.setBlendshapes(values)",
+            arguments: ["values": engine?.filteredBlendshapes ?? [:]], in: nil, in: .page)
     }
 
     private func hideWindow() {
