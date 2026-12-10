@@ -19,16 +19,20 @@ let last = 0
 
 worker.onmessage = (e) => {
   const msg = e.data
+  busy = false
   if (msg.type === 'ready') {
     workerReady = true
-    post({ type: 'ready' })
+    post(msg)
   } else if (msg.type === 'result') {
-    busy = false
-    // Capture to result, on the page's clock; Swift adds its own part.
-    post({ type: 'result', result: msg.result, faceMetrics: msg.faceMetrics, jsLatencyMs: performance.now() - msg.timestamp })
-    if (overlay) draw(msg.landmarks, msg.result)
+    if (msg.epoch !== generation || !running) return
+    const { landmarks, epoch, seq, captureMs, hasBlendshapes } = msg
+    const f = msg.frame
+    const detected = { face: !!f.face, body: !!f.body, leftHand: !!f.leftHand, rightHand: !!f.rightHand,
+      leftArm: !!f.body?.leftArm, rightArm: !!f.body?.rightArm }
+    post({ type: 'result', envelope: { epoch, seq, captureMs, hasBlendshapes, detected, frame: JSON.stringify(f), postMs: performance.now() } })
+    if (overlay && landmarks) draw(landmarks, msg.frame)
   } else {
-    busy = false
+    if (msg.fatal) workerReady = false
     post(msg)
   }
 }
@@ -44,7 +48,7 @@ const LEFT_COLOR = '#ff9f1c'
 const RIGHT_COLOR = '#2ec4f1'
 const POSE_CHAINS = [[[11, 13, 15], LEFT_COLOR], [[12, 14, 16], RIGHT_COLOR], [[23, 11, 12, 24, 23], '#ffffff']]
 const HAND_CHAINS = [[0, 1, 2, 3, 4], [0, 5, 6, 7, 8], [0, 9, 10, 11, 12], [0, 13, 14, 15, 16], [0, 17, 18, 19, 20]]
-// Below this the pose solver ignores the point (VISIBILITY_THRESHOLD in pose-solver.ts).
+// Below this the pose solver ignores the point (body-frame.ts).
 const VISIBLE = 0.5
 
 function clearOverlay() {
@@ -87,15 +91,15 @@ function draw(landmarks, result) {
   }
 
   // The pose model's own wrist. The solver uses the hand's instead, and leaves the arm
-  // off without a hand (holistic-solver.ts).
+  // off without a hand (body-frame.ts).
   const wrist = (i) => {
     const p = pose[i]
     return p ? `pose wrist vis ${(p.visibility ?? 0).toFixed(2)} at (${p.x.toFixed(2)}, ${p.y.toFixed(2)})` : 'no pose'
   }
   const on = (v) => (v ? 'on ' : 'off')
   hud.textContent = [
-    `left  arm ${on(result.pose?.leftArm)} hand ${on(result.leftHand)} ${wrist(15)}`,
-    `right arm ${on(result.pose?.rightArm)} hand ${on(result.rightHand)} ${wrist(16)}`,
+    `left  arm ${on(result.body?.leftArm)} hand ${on(result.leftHand)} ${wrist(15)}`,
+    `right arm ${on(result.body?.rightArm)} hand ${on(result.rightHand)} ${wrist(16)}`,
   ].join('\n')
 }
 
@@ -105,8 +109,9 @@ function tick() {
   if (workerReady && !busy && video.readyState >= 2 && now - last >= TARGET_INTERVAL_MS) {
     last = now
     busy = true
+    const epoch = generation
     createImageBitmap(video).then(
-      (bitmap) => worker.postMessage({ bitmap, timestamp: now }, [bitmap]),
+      (bitmap) => worker.postMessage({ bitmap, captureMs: now, epoch, overlay }, [bitmap]),
       () => { busy = false },
     )
   }
@@ -141,10 +146,12 @@ async function physicalCameraId() {
 let generation = 0
 
 window.vutusi = {
-  async start() {
+  async start(lastNativeEpoch = 0) {
     if (running) return
     running = true
-    const mine = ++generation
+    // A replacement WebContent process must start after the epoch Swift last observed.
+    generation = Math.max(lastNativeEpoch, generation) + 1
+    const mine = generation
     try {
       const deviceId = await physicalCameraId()
       const stream = await navigator.mediaDevices.getUserMedia({
@@ -184,7 +191,6 @@ window.vutusi = {
     clearTimeout(timer)
     video.srcObject?.getTracks().forEach((t) => t.stop())
     video.srcObject = null
-    busy = false
     // The last frame's landmarks would stay over a black or another camera's image.
     clearOverlay()
     post({ type: 'camera', on: false })

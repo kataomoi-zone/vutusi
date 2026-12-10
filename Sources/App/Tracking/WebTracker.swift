@@ -17,11 +17,13 @@ final class WebTracker: NSObject, WKScriptMessageHandler, WKUIDelegate, WKNaviga
     private let webView: WKWebView
     private let window: NSWindow
     private static let hiddenSize = NSSize(width: 160, height: 120)
+    private var lastEpoch = 0
     private var loaded = false
     private var wantsRunning = false
     private var isVisible = false
     /// Called when the camera view's close button hides it.
     var onHide: (() -> Void)?
+    var onDelegate: ((String) -> Void)?
     /// Called with the page's message when tracking fails: the camera does not open or
     /// goes away, or the worker fails to start or to read a frame.
     var onError: ((String) -> Void)?
@@ -29,9 +31,9 @@ final class WebTracker: NSObject, WKScriptMessageHandler, WKUIDelegate, WKNaviga
     var cameraName = "" {
         didSet { if loaded { sendCameraName() } }
     }
-    private let onResult: (HolisticResult, _ faceMetrics: [String: Float], _ jsLatencyMs: Double) -> Void
+    private let onResult: (TrackingEnvelope, Double) -> Void
 
-    init(onResult: @escaping (HolisticResult, [String: Float], Double) -> Void) {
+    init(onResult: @escaping (TrackingEnvelope, Double) -> Void) {
         self.onResult = onResult
         let configuration = WKWebViewConfiguration()
         configuration.setURLSchemeHandler(BundleSchemeHandler(), forURLScheme: "vutusi")
@@ -72,7 +74,7 @@ final class WebTracker: NSObject, WKScriptMessageHandler, WKUIDelegate, WKNaviga
     func setRunning(_ running: Bool) {
         wantsRunning = running
         guard loaded else { return }
-        webView.evaluateJavaScript(running ? "vutusi.start()" : "vutusi.stop()")
+        webView.evaluateJavaScript(running ? "vutusi.start(\(lastEpoch))" : "vutusi.stop()")
     }
 
     /// Shows or hides the camera view, a window the user can move, resize and close.
@@ -127,6 +129,7 @@ final class WebTracker: NSObject, WKScriptMessageHandler, WKUIDelegate, WKNaviga
     }
 
     func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
+        let received = TrackingEnvelope.now
         guard let body = message.body as? String, let data = body.data(using: .utf8) else { return }
         guard let message = try? JSONDecoder().decode(Message.self, from: data) else {
             logger.error("undecodable message: \(body.prefix(200), privacy: .public)")
@@ -134,8 +137,17 @@ final class WebTracker: NSObject, WKScriptMessageHandler, WKUIDelegate, WKNaviga
         }
         switch message.type {
         case "result":
-            guard let result = message.result else { return }
-            onResult(result, message.faceMetrics ?? [:], message.jsLatencyMs ?? 0)
+            guard let envelope = message.envelope else {
+                logger.error("invalid tracking envelope")
+                return
+            }
+            lastEpoch = max(lastEpoch, envelope.epoch)
+            onResult(envelope, received)
+        case "ready":
+            if let delegate = message.delegate {
+                onDelegate?(delegate)
+                logger.info("tracking delegate \(delegate, privacy: .public): \(message.reason ?? "ready", privacy: .public)")
+            }
         case "loaded":
             loaded = true
             sendCameraName()
@@ -168,9 +180,9 @@ final class WebTracker: NSObject, WKScriptMessageHandler, WKUIDelegate, WKNaviga
     private struct Message: Decodable {
         var type: String
         var message: String?
-        var result: HolisticResult?
-        var faceMetrics: [String: Float]?
-        var jsLatencyMs: Double?
+        var delegate: String?
+        var reason: String?
+        var envelope: TrackingEnvelope?
     }
 }
 
