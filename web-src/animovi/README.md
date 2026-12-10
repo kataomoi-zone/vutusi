@@ -1,1 +1,0 @@
-Solver sources copied from animovi (https://github.com/motoki317/animovi) at commit c693aa6, under its MIT License (LICENSE). Vutusi changes them where its tracking needs it (`git log -- web-src/animovi`); the tests (`*.test.ts`) are Vutusi's own.

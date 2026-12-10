@@ -9,6 +9,7 @@ settings:
     DEVELOPMENT_TEAM: 8QD5Y2QV2Q
     CODE_SIGN_STYLE: Automatic
     ENABLE_HARDENED_RUNTIME: YES
+    MTL_HEADER_SEARCH_PATHS: "$(SRCROOT)/Vendor/VRMKit"
     SWIFT_VERSION: "6.0"
     # The app's version in a build given none; scripts/dev.sh passes "dev" and CI the
     # release tag (scripts/release.sh). The Camera Extension's is fixed in its Info.plist.
@@ -20,17 +21,14 @@ settings:
     Release:
       CODE_SIGN_STYLE: Manual
       CODE_SIGN_IDENTITY: Developer ID Application
-packages:
-  VRMKit:
-    # spikes/posecheck/Package.swift pins the same revision; change both together.
-    url: https://github.com/tattn/VRMKit
-    revision: 1afe8811370d05d50367a226bc069c3ab62fd8f2
+include: [Vendor/vrmkit-package.json]
 targets:
   vutusi:
     type: application
     platform: macOS
     sources:
       - Sources/App
+      - Resources/Shaders
       - Sources/Shared
       # Made with Icon Composer; edit it there.
       - Resources/App/AppIcon.icon
@@ -71,3 +69,44 @@ targets:
       configs:
         Release:
           PROVISIONING_PROFILE_SPECIFIER: vutusi Camera Extension Developer ID
+  VutusiTests:
+    type: bundle.unit-test
+    platform: macOS
+    sources:
+      - Tests
+      - Resources/Shaders
+      - Sources/App/AvatarRenderer.swift
+      - Sources/App/AvatarShadows.swift
+      - Sources/App/CameraFrameFormat.swift
+      - Sources/App/Light.swift
+      - Sources/App/EmissiveStrength.swift
+      - Sources/App/Tracking/TrackingEnvelope.swift
+      - Sources/App/Tracking/PackedEngine.swift
+      - Sources/App/Tracking/AvatarWriter.swift
+      - Sources/App/Tracking/CameraFraming.swift
+      - Sources/App/Tracking/CameraFollowSettings.swift
+      - Sources/App/Tracking/TrackingSettings.swift
+      - Sources/App/Tracking/Rotation.swift
+      - Sources/Shared/CameraIdentifiers.swift
+    dependencies:
+      - package: VRMKit
+        product: VRMRealityKit
+    preBuildScripts:
+      - name: Generate Node replay reference
+        script: |
+          mkdir -p build
+          node scripts/engine-replay.mjs > build/engine-replay.json
+        inputFiles:
+          - $(SRCROOT)/scripts/esbuild.sh
+          - $(SRCROOT)/web-src/animovi
+          - $(SRCROOT)/scripts/engine-replay.mjs
+          - $(SRCROOT)/web/engine.js
+          - $(SRCROOT)/Tests/Fixtures/tracking-frames.json
+        outputFiles:
+          - $(SRCROOT)/build/engine-replay.json
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+    scheme:
+      testTargets:
+        - VutusiTests
