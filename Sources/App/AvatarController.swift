@@ -2,6 +2,7 @@ import AVFoundation
 import AppKit
 import UniformTypeIdentifiers
 import os
+import simd
 
 private let logger = Logger(subsystem: logSubsystem, category: "AvatarController")
 
@@ -21,9 +22,10 @@ final class AvatarController {
     private(set) var cameraAccess = AVCaptureDevice.authorizationStatus(for: .video)
     var cameraAccessDenied: Bool { cameraAccess == .denied || cameraAccess == .restricted }
 
-    /// Why the avatar is not following the camera, from the tracking page; nil once a
-    /// result arrives. Camera permission is reported by `cameraAccessDenied` instead.
-    private(set) var trackingError: String?
+    private var pageError: String?
+    private(set) var capabilitySummary: String?
+    private var engineError: String?
+    var trackingError: String? { engineError ?? pageError }
 
     /// The camera view, to see what tracking detects; not kept across launches.
     var showsCameraView = false {
@@ -52,10 +54,17 @@ final class AvatarController {
         }
     }
 
-    var smoothing = UserDefaults.standard.object(forKey: "smoothing") as? Float ?? TrackingApplier.defaultSmoothing {
+    var phone = PhoneSettings.load(.standard) {
+        didSet {
+            phone.save(.standard)
+            renderer?.phoneSettings = phone
+        }
+    }
+
+    var smoothing = UserDefaults.standard.object(forKey: "smoothing") as? Float ?? TrackingSettings.defaultSmoothing {
         didSet {
             UserDefaults.standard.set(smoothing, forKey: "smoothing")
-            renderer?.smoothing = smoothing
+            renderer?.settings.smoothing = smoothing
         }
     }
 
@@ -65,55 +74,41 @@ final class AvatarController {
     ) {
         didSet {
             UserDefaults.standard.set(trackedParts.map(\.rawValue), forKey: "trackedParts")
-            renderer?.trackedParts = trackedParts
+            renderer?.settings.trackedParts = trackedParts
         }
     }
 
-    /// Corrects the head for a camera above, below or beside the screen; see
-    /// TrackingApplier.headOffset. Kept as [pitch, yaw].
-    var headOffset: PitchYawRoll = {
-        let v = UserDefaults.standard.array(forKey: "headOffset") as? [Float] ?? []
-        return PitchYawRoll(pitch: v.count == 2 ? v[0] : 0, yaw: v.count == 2 ? v[1] : 0, roll: 0)
-    }() {
+    var headFront = loadHeadFront(.standard) {
         didSet {
-            UserDefaults.standard.set([headOffset.pitch, headOffset.yaw], forKey: "headOffset")
-            renderer?.headOffset = headOffset
+            UserDefaults.standard.set(headFront.components, forKey: "headFront")
+            renderer?.settings.headFront = headFront
         }
     }
 
     /// Takes the head turn the camera reads now as facing front. Nothing changes without
     /// a face in view.
     func setCurrentHeadAsFront() {
-        if let head = renderer?.detectedHead { headOffset = head }
+        if let head = renderer?.detectedHead { headFront = head }
     }
 
-    var light: Light = {
-        let defaults = UserDefaults.standard
-        var light = Light()
-        if let v = defaults.object(forKey: "lightAzimuth") as? Float { light.azimuth = v }
-        if let v = defaults.object(forKey: "lightElevation") as? Float { light.elevation = v }
-        if let v = defaults.array(forKey: "lightColor") as? [Float], v.count == 3 { light.color = v }
-        if let v = defaults.object(forKey: "lightIntensity") as? Float { light.intensity = v }
-        return light
-    }() {
+    var light = Light.load(.standard) {
         didSet {
-            let defaults = UserDefaults.standard
-            defaults.set(light.azimuth, forKey: "lightAzimuth")
-            defaults.set(light.elevation, forKey: "lightElevation")
-            defaults.set(light.color, forKey: "lightColor")
-            defaults.set(light.intensity, forKey: "lightIntensity")
+            light.save(.standard)
             renderer?.light = light
         }
     }
 
-    var framing = Framing(
-        zoom: UserDefaults.standard.object(forKey: "framingZoom") as? Float ?? 1,
-        offset: UserDefaults.standard.float(forKey: "framingOffset")
-    ) {
+    var follow = CameraFollowSettings.load(.standard) {
         didSet {
-            UserDefaults.standard.set(framing.offset, forKey: "framingOffset")
-            UserDefaults.standard.set(framing.zoom, forKey: "framingZoom")
-            renderer?.framing = framing
+            follow.save(.standard)
+            renderer?.settings.follow = follow
+        }
+    }
+
+    var framing = CameraFraming.load(.standard) {
+        didSet {
+            framing.save(.standard)
+            renderer?.settings.framing = framing
         }
     }
 
@@ -139,11 +134,13 @@ final class AvatarController {
     static let defaultBackgroundColor: [Float] = [0.2, 0.6, 0.4]
 
     func resetSettings() {
+        phone = PhoneSettings()
         cameraName = ""
-        smoothing = TrackingApplier.defaultSmoothing
+        smoothing = TrackingSettings.defaultSmoothing
         trackedParts = Set(TrackingPart.allCases)
-        headOffset = PitchYawRoll(pitch: 0, yaw: 0, roll: 0)
-        framing = Framing()
+        headFront = simd_quatf.identity
+        framing = CameraFraming()
+        follow = CameraFollowSettings()
         light = Light()
         removeBackgroundImage()
         backgroundColor = Self.defaultBackgroundColor
@@ -212,22 +209,33 @@ final class AvatarController {
             status = "renderer failed: \(error.localizedDescription)"
             return
         }
-        tracker = WebTracker { [renderer, weak self] result, faceMetrics, jsLatencyMs in
-            renderer?.apply(result, faceMetrics: faceMetrics, jsLatencyMs: jsLatencyMs)
-            // Checked first: assigning on every result would redraw the menu 25 times a second.
-            if self?.trackingError != nil { self?.trackingError = nil }
+        renderer?.onEngineState = { [weak self] error, summary in
+            self?.engineError = error
+            self?.capabilitySummary = summary
         }
+        tracker = WebTracker { [renderer, weak self] envelope, received in
+            renderer?.observe(envelope, received: received)
+            // Checked first: assigning on every result would redraw the menu 25 times a second.
+            if self?.pageError != nil { self?.pageError = nil }
+        }
+        renderer?.onTrackingDraw = { [weak tracker] engine, now in tracker?.updateHUD(engine, at: now) }
         tracker?.cameraName = cameraName
+        tracker?.onDelegate = { [renderer] in renderer?.trackingDelegate = $0 }
         tracker?.onHide = { [weak self] in self?.showsCameraView = false }
         tracker?.onError = { [weak self] message in
-            self?.trackingError = message.split(separator: "\n").first.map(String.init) ?? message
+            self?.pageError = message.split(separator: "\n").first.map(String.init) ?? message
             self?.refreshCameraAccess()
         }
+        renderer?.phoneSettings = phone
         refreshCameraAccess()
-        renderer?.smoothing = smoothing
-        renderer?.trackedParts = trackedParts
-        renderer?.headOffset = headOffset
-        renderer?.framing = framing
+        renderer?.settings.smoothing = smoothing
+        renderer?.settings.trackedParts = trackedParts
+        renderer?.settings.headFront = headFront
+        renderer?.settings.framing = framing
+        renderer?.settings.follow = follow
+        renderer?.onCameraMetrics = { [weak self] space in
+            if let migrated = CameraFraming.migrate(.standard, convert: space.legacyFraming) { self?.framing = migrated }
+        }
         renderer?.light = light
         applyBackground()
         models = library.names()

@@ -5,7 +5,7 @@
 
 A macOS menu bar app that exposes a VRM avatar as a virtual camera (`Vutusi Camera`) for Google Meet, Slack and other video apps.
 
-Requires macOS 15 or later. The face, body and hand tracking runs [animovi](https://github.com/motoki317/animovi)'s solvers on MediaPipe.
+Requires macOS 15 or later. The face, body and hand tracking runs [animovi](https://github.com/motoki317/animovi)'s tracking engine on MediaPipe detections. Models with Perfect Sync expressions can follow individual facial movements; other models use the available VRM presets.
 
 ## Install
 
@@ -14,13 +14,15 @@ Requires macOS 15 or later. The face, body and hand tracking runs [animovi](http
 3. From the menu bar icon, choose Add Model… and pick a `.vrm` file.
 4. Choose `Vutusi Camera` as the camera in Google Meet, Slack, or another video app, and allow camera access when macOS asks.
 
-Settings… in the menu bar opens a live preview with the tracking, framing, light and background settings.
+Settings… in the menu bar opens a live preview with the tracking, framing, light and background settings. Drag in the preview to orbit the avatar, or scroll to move the camera closer or farther away. The camera follows your position by default, and Recenter in Settings or the menu bar makes your current position the new center.
+
+For iPhone face tracking, open iFacialMocap on the same local network, enter the phone’s IP address under Settings… → Tracking, and turn on **iPhone (iFacialMocap)**. The webcam still drives the body, hands, and camera follow. If the phone stops sending, the face switches back to the webcam after half a second. The connection handshake follows [VCam](https://github.com/vcamapp/app) ([MIT license](web/LICENSE-VCam.txt)).
 
 ## Troubleshooting
 
 **`Vutusi Camera` is missing from the video app.** Quit and reopen the video app; it lists cameras only when it starts. An update of Vutusi sometimes replaces the camera extension, which needs the same.
 
-**The avatar looks up, down or sideways while I face the screen.** The camera sits above, below or beside the screen. Face the screen and press Set Current Head under Tracking in Settings…. Press it again after moving the camera.
+**The avatar looks up, down or sideways while I face the screen.** The camera sits above, below or beside the screen. Face the screen and press Set Current Head under Tracking in Settings…. Press it again after moving the camera. If you calibrated before the switch to animovi’s tracking engine, set it once more: the old calibration measured image offsets, not head rotation.
 
 **The avatar does not move, or does not follow an arm.** Turn on the camera view (the viewfinder button on the preview) to see what tracking detects. An arm follows only while its hand is in view; otherwise it rests at the side.
 
@@ -42,7 +44,7 @@ The full path avoids zsh's own `log` command.
 
 Requirements:
 
-- Xcode 27 or later (VRMKit does not compile with Xcode 26)
+- Xcode 27 or later (VRMKit does not compile with Xcode 26), with the Metal toolchain (`xcodebuild -downloadComponent MetalToolchain`)
 - [XcodeGen](https://github.com/yonaskolb/XcodeGen) (falls back to `nix shell nixpkgs#xcodegen` when not on `PATH`)
 - [esbuild](https://esbuild.github.io/) (same fallback, `nixpkgs#esbuild`)
 - An App Store Connect API key with the Admin role, set in `.envrc` (copy `.envrc.sample`)
@@ -50,8 +52,12 @@ Requirements:
 ```sh
 scripts/dev.sh   # generate project, build, install to /Applications, launch
 scripts/logs.sh  # tail logs of the app and the Camera Extension
-scripts/test-web.sh  # test the tracking solvers (web-src) with Node
+scripts/test-web.sh  # test the tracking worker and delegate fallback with Node
+scripts/build-web.sh # bundle the engine for the Swift tests and app
+xcodegen generate && xcodebuild test -scheme VutusiTests -destination 'platform=macOS' CODE_SIGNING_ALLOWED=NO
 ```
+
+To update the vendored engine and worker code, run `scripts/sync-animovi.sh <animovi-commit>` with Node, npm and esbuild on PATH. CI repeats the sync and checks for changes.
 
 `vutusi.xcodeproj` is generated from `project.yml`; edit `project.yml` instead.
 
