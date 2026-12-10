@@ -17,6 +17,9 @@ struct SettingsView: View {
             PreviewLayerView(layer: avatar.preview.layer)
                 .scaleEffect(x: mirrorPreview ? -1 : 1, y: 1)
                 .frame(width: 640, height: 360)
+                .overlay {
+                    if avatar.capabilitySummary != nil { OrbitInput(framing: $avatar.framing, mirrored: mirrorPreview) }
+                }
                 .clipShape(RoundedRectangle(cornerRadius: 8))
                 .overlay(alignment: .bottomTrailing) {
                     HStack {
@@ -74,6 +77,9 @@ struct SettingsView: View {
                     if avatar.models.isEmpty { Text("None").tag("") }
                     ForEach(avatar.models, id: \.self) { Text($0).tag($0) }
                 }
+                if avatar.status == avatar.modelName, let summary = avatar.capabilitySummary {
+                    Text(summary).font(.caption).foregroundStyle(.secondary)
+                }
                 HStack {
                     Spacer()
                     Button("Remove") { avatar.removeModel(avatar.modelName) }
@@ -110,7 +116,7 @@ struct SettingsView: View {
                 }
                 LabeledContent("Front") {
                     HStack {
-                        Text(Self.degrees(avatar.headOffset))
+                        Text(avatar.headFront.frontDescription)
                             .monospacedDigit()
                             .foregroundStyle(.secondary)
                         Button("Set Current Head") { avatar.setCurrentHeadAsFront() }
@@ -122,39 +128,27 @@ struct SettingsView: View {
                     .foregroundStyle(.secondary)
             }
             Section("Framing") {
-                LabeledContent("Zoom") {
-                    Slider(value: $avatar.framing.zoom, in: 0.5...3) {
-                    } minimumValueLabel: {
-                        Text("Body")
-                    } maximumValueLabel: {
-                        Text("Face")
-                    }
+                Slider(value: $avatar.framing.offset.y, in: -1.5...0.5, step: 0.05) { Text("Height") }
+                Slider(value: $avatar.framing.distance, in: CameraFraming.distances.lowerBound...6, step: 0.1) { Text("Distance") }
+                Button("Reset view") { avatar.framing = CameraFraming() }
+                Picker("Camera follow", selection: $avatar.follow.cameraFollow) {
+                    ForEach(CameraFollowMode.allCases, id: \.self) { Text($0.label).tag($0) }
                 }
-                LabeledContent("Height") {
-                    Slider(value: $avatar.framing.offset, in: -0.5...0.5)
-                }
+                smoothingSlider("Position smoothing", value: $avatar.follow.positionSmoothing, control: CameraFollowSettings.position)
+                    .disabled(avatar.follow.cameraFollow == .off)
+                smoothingSlider("Angle smoothing", value: $avatar.follow.angleSmoothing, control: CameraFollowSettings.angle)
+                    .disabled(avatar.follow.cameraFollow != .moving)
+                RecenterButton(avatar: avatar)
             }
+            .disabled(avatar.capabilitySummary == nil)
             Section("Light") {
-                LabeledContent("Direction") {
-                    Slider(value: $avatar.light.azimuth, in: -90...90) {
-                    } minimumValueLabel: {
-                        Text("Left")
-                    } maximumValueLabel: {
-                        Text("Right")
-                    }
-                }
-                LabeledContent("Height") {
-                    Slider(value: $avatar.light.elevation, in: -30...80) {
-                    } minimumValueLabel: {
-                        Text("Low")
-                    } maximumValueLabel: {
-                        Text("High")
-                    }
-                }
+                Slider(value: $avatar.light.azimuth, in: Light.yawRange, step: 5) { Text("Sun yaw") }
+                Slider(value: $avatar.light.elevation, in: Light.pitchRange, step: 5) { Text("Sun pitch") }
+                Slider(value: $avatar.light.intensity, in: Light.intensityRange, step: 0.05) { Text("Light") }
+                Slider(value: $avatar.light.ambient, in: Light.ambientRange, step: 0.05) { Text("Ambient") }
+                Slider(value: $avatar.light.shadows, in: Light.shadowRange, step: 0.05) { Text("Shadows") }
+                Slider(value: $avatar.light.occlusion, in: Light.occlusionRange, step: 0.05) { Text("Ambient occlusion") }
                 ColorPicker("Color", selection: color($avatar.light.color), supportsOpacity: false)
-                LabeledContent("Intensity") {
-                    Slider(value: $avatar.light.intensity, in: 0.2...2)
-                }
                 Text("Models made with unlit materials ignore the light.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
@@ -205,6 +199,15 @@ struct SettingsView: View {
         .formStyle(.grouped)
     }
 
+    private func smoothingSlider(_ label: String, value: Binding<Double>, control: CameraFollowSettings.Control) -> some View {
+        LabeledContent {
+            HStack {
+                Slider(value: value, in: control.range, step: control.step) { Text(label) }.labelsHidden()
+                Text("\(value.wrappedValue, format: .number.precision(.fractionLength(2))) s").monospacedDigit()
+            }
+        } label: { Text(label) }
+    }
+
     /// Mirrors the system's login item rather than a setting of its own, read again each
     /// time the window opens, so turning Vutusi off in System Settings > General > Login
     /// Items shows here too.
@@ -228,14 +231,6 @@ struct SettingsView: View {
     }
 
     /// The head offset in whole degrees.
-    private static func degrees(_ head: PitchYawRoll) -> String {
-        // "Straight" only when unset, so a small correction that rounds to 0° still shows.
-        if head.pitch == 0 && head.yaw == 0 { return "Straight" }
-        let pitch = Int((head.pitch * 180 / .pi).rounded())
-        let yaw = Int((head.yaw * 180 / .pi).rounded())
-        return "pitch \(pitch)° yaw \(yaw)°"
-    }
-
     /// A color picker's binding onto sRGB components.
     private func color(_ components: Binding<[Float]>) -> Binding<Color> {
         Binding {
@@ -268,4 +263,41 @@ private struct PreviewLayerView: NSViewRepresentable {
     }
 
     func updateNSView(_ view: NSView, context: Context) {}
+}
+
+private struct OrbitInput: NSViewRepresentable {
+    @Binding var framing: CameraFraming
+    let mirrored: Bool
+
+    final class Surface: NSView {
+        var orbit: ((Double, Double, Double) -> Void)?
+        var dolly: ((Double) -> Void)?
+        private var last: CGPoint = .zero
+        override var isFlipped: Bool { true }
+
+        override func mouseDown(with event: NSEvent) { last = convert(event.locationInWindow, from: nil) }
+        override func mouseDragged(with event: NSEvent) {
+            let point = convert(event.locationInWindow, from: nil)
+            if bounds.height > 0 { orbit?(point.x - last.x, point.y - last.y, bounds.height) }
+            last = point
+        }
+        override func scrollWheel(with event: NSEvent) {
+            dolly?(exp(-event.scrollingDeltaY * (event.hasPreciseScrollingDeltas ? 0.01 : 0.1)))
+        }
+    }
+
+    func makeNSView(context: Context) -> Surface { Surface() }
+    func updateNSView(_ view: Surface, context: Context) {
+        view.orbit = { framing.orbit(dx: $0, dy: $1, height: $2, mirrored: mirrored) }
+        view.dolly = { framing.dolly(by: $0) }
+    }
+}
+
+struct RecenterButton: View {
+    let avatar: AvatarController
+
+    var body: some View {
+        Button("Recenter") { avatar.renderer?.recenter() }
+            .disabled(avatar.capabilitySummary == nil)
+    }
 }
