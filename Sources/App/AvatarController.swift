@@ -103,6 +103,13 @@ final class AvatarController {
         }
     }
 
+    var follow = CameraFollowSettings.load(.standard) {
+        didSet {
+            follow.save(.standard)
+            renderer?.settings.follow = follow
+        }
+    }
+
     var framing = CameraFraming.load(.standard) {
         didSet {
             framing.save(.standard)
@@ -137,6 +144,7 @@ final class AvatarController {
         trackedParts = Set(TrackingPart.allCases)
         headFront = simd_quatf.identity
         framing = CameraFraming()
+        follow = CameraFollowSettings()
         light = Light()
         removeBackgroundImage()
         backgroundColor = Self.defaultBackgroundColor
@@ -227,6 +235,7 @@ final class AvatarController {
         renderer?.settings.trackedParts = trackedParts
         renderer?.settings.headFront = headFront
         renderer?.settings.framing = framing
+        renderer?.settings.follow = follow
         renderer?.onCameraMetrics = { [weak self] space in
             if let migrated = CameraFraming.migrate(.standard, convert: space.legacyFraming) { self?.framing = migrated }
         }

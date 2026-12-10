@@ -131,6 +131,14 @@ struct SettingsView: View {
                 Slider(value: $avatar.framing.offset.y, in: -1.5...0.5, step: 0.05) { Text("Height") }
                 Slider(value: $avatar.framing.distance, in: CameraFraming.distances.lowerBound...6, step: 0.1) { Text("Distance") }
                 Button("Reset view") { avatar.framing = CameraFraming() }
+                Picker("Camera follow", selection: $avatar.follow.cameraFollow) {
+                    ForEach(CameraFollowMode.allCases, id: \.self) { Text($0.label).tag($0) }
+                }
+                smoothingSlider("Position smoothing", value: $avatar.follow.positionSmoothing, control: CameraFollowSettings.position)
+                    .disabled(avatar.follow.cameraFollow == .off)
+                smoothingSlider("Angle smoothing", value: $avatar.follow.angleSmoothing, control: CameraFollowSettings.angle)
+                    .disabled(avatar.follow.cameraFollow != .moving)
+                RecenterButton(avatar: avatar)
             }
             .disabled(avatar.capabilitySummary == nil)
             Section("Light") {
@@ -202,6 +210,15 @@ struct SettingsView: View {
             }
         }
         .formStyle(.grouped)
+    }
+
+    private func smoothingSlider(_ label: String, value: Binding<Double>, control: CameraFollowSettings.Control) -> some View {
+        LabeledContent {
+            HStack {
+                Slider(value: value, in: control.range, step: control.step) { Text(label) }.labelsHidden()
+                Text("\(value.wrappedValue, format: .number.precision(.fractionLength(2))) s").monospacedDigit()
+            }
+        } label: { Text(label) }
     }
 
     /// Mirrors the system's login item rather than a setting of its own, read again each
@@ -286,5 +303,14 @@ private struct OrbitInput: NSViewRepresentable {
     func updateNSView(_ view: Surface, context: Context) {
         view.orbit = { framing.orbit(dx: $0, dy: $1, height: $2, mirrored: mirrored) }
         view.dolly = { framing.dolly(by: $0) }
+    }
+}
+
+struct RecenterButton: View {
+    let avatar: AvatarController
+
+    var body: some View {
+        Button("Recenter") { avatar.renderer?.recenter() }
+            .disabled(avatar.capabilitySummary == nil)
     }
 }

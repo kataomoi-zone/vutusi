@@ -36,7 +36,7 @@ final class PackedEngine {
 
     let layout: Layout
     private let context: JSContext
-    private let observeFunction, drawFunction: JSValue
+    private let observeFunction, drawFunction, recenterFunction: JSValue
     private(set) var slots: [Float]
 
     var filteredBlendshapes: [String: Float] {
@@ -49,17 +49,24 @@ final class PackedEngine {
         guard let entry = js.objectForKeyedSubscript("Animovi"),
             let json = entry.invokeMethod("create", withArguments: [try Self.json(config)])?.toString(),
             js.exception == nil,
-            let observe = entry.objectForKeyedSubscript("observe"), let draw = entry.objectForKeyedSubscript("draw")
+            let observe = entry.objectForKeyedSubscript("observe"), let draw = entry.objectForKeyedSubscript("draw"),
+            let recenter = entry.objectForKeyedSubscript("recenter"), !recenter.isUndefined
         else { throw Failure(js.exception?.toString() ?? "Invalid engine bundle") }
         layout = try JSONDecoder().decode(Layout.self, from: Data(json.utf8))
         slots = Array(repeating: .nan, count: layout.size)
         context = js
         observeFunction = observe
         drawFunction = draw
+        recenterFunction = recenter
     }
 
     nonisolated static func json(_ object: [String: Any]) throws -> String {
         String(decoding: try JSONSerialization.data(withJSONObject: object), as: UTF8.self)
+    }
+
+    func recenter() throws {
+        recenterFunction.call(withArguments: [])
+        if let error = context.exception { throw Failure(error.toString()) }
     }
 
     func observe(epoch: Int, seq: Int, frame: String, timestamp: Double) throws {

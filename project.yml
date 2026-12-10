@@ -81,6 +81,7 @@ targets:
       - Sources/App/Tracking/PackedEngine.swift
       - Sources/App/Tracking/AvatarWriter.swift
       - Sources/App/Tracking/CameraFraming.swift
+      - Sources/App/Tracking/CameraFollowSettings.swift
       - Sources/App/Tracking/TrackingSettings.swift
       - Sources/App/Tracking/Rotation.swift
       - Sources/Shared/CameraIdentifiers.swift
