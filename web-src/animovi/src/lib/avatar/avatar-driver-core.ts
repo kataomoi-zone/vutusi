@@ -4,6 +4,7 @@ import { Quaternion } from 'three/src/math/Quaternion.js'
 import { Vector3 } from 'three/src/math/Vector3.js'
 import { lerpScalar, responseTime, slerpRotation, timeAlpha } from '../math/exponential-smoother'
 import { headingLeanToQuat } from '../math/quaternion'
+import { selectFace, type FaceSample } from '../tracking/ifacialmocap'
 import type { TrackingFrame } from '../tracking/frame-buffer'
 import { ExpressionRouterCore, type Bindings } from './expression-router-core'
 
@@ -31,14 +32,53 @@ class HeldTargets<T> extends Map<string, { raw: T; time: number; filtered: T; we
     })
   }
 
-  read(key: string, now: number, alpha: number) {
-    const c = this.get(key)
-    if (!c) return undefined
-    const weight = lerpScalar(c.weight, 1, alpha)
-    // During acquisition the sample contributes alpha of the final weighted pose.
-    if (weight) c.filtered = this.interpolate(c.filtered, c.raw, alpha / weight)
-    c.weight = Math.min(remainingWeight(now - c.time), weight)
-    return c
+  advance(now: number, alpha: number) {
+    for (const c of this.values()) {
+      const weight = lerpScalar(c.weight, 1, alpha)
+      // During acquisition the sample contributes alpha of the final weighted pose.
+      if (weight) c.filtered = this.interpolate(c.filtered, c.raw, alpha / weight)
+      c.weight = Math.min(remainingWeight(now - c.time), weight)
+    }
+  }
+}
+
+class FaceTargets {
+  readonly rotations = new HeldTargets(slerpRotation)
+  private gaze = new HeldTargets(lerpScalar)
+  private scores = new HeldTargets(lerpScalar)
+  private seen = false
+
+  sample({ face, timestamp }: FaceSample, enabled: boolean, replaceMissing: boolean) {
+    this.seen = enabled && !!face
+    if (!face || !enabled) return
+    this.rotations.sample('head', new Quaternion(...face.rotation), timestamp)
+    this.gaze.sample('x', face.gaze.x, timestamp)
+    this.gaze.sample('y', face.gaze.y, timestamp)
+    if (replaceMissing) {
+      for (const key of this.scores.keys()) if (!(key in face.blendshapes)) this.scores.delete(key)
+    }
+    for (const [name, value] of Object.entries(face.blendshapes)) this.scores.sample(name, value, timestamp)
+  }
+
+  advance(now: number, alpha: number, faceAlpha: number, enabled: boolean) {
+    this.rotations.advance(now, alpha)
+    this.gaze.advance(now, faceAlpha)
+    this.scores.advance(now, faceAlpha)
+    if (!enabled || !remainingWeight(now - (this.rotations.get('head')?.time ?? -Infinity))) this.seen = false
+  }
+
+  get detectedHead() {
+    return this.seen ? this.rotations.get('head')!.filtered.clone() : null
+  }
+
+  expressionInput() {
+    const axis = (key: string) => {
+      const c = this.gaze.get(key)
+      return c ? c.filtered * c.weight : 0
+    }
+    const blendshapes: Record<string, number> = {}
+    for (const [key, c] of this.scores) if (c.weight) blendshapes[key] = c.weight * c.filtered
+    return { blendshapes, gaze: { x: axis('x'), y: axis('y') }, active: !!this.gaze.get('x')?.weight }
   }
 }
 
@@ -62,13 +102,13 @@ export class AvatarDriverCore {
   private slots: Map<string, number>
   private raw: (Quaternion | undefined)[]
   private filtered: (Quaternion | undefined)[]
-  private seesFace = false
+  private webcamFace = new FaceTargets()
+  private phone?: { sample: FaceSample; targets: FaceTargets }
   private pending?: TrackingFrame
-  private timestamp = -Infinity
+  private webcam?: FaceSample
   private seq = -Infinity
   private rotations = new HeldTargets(slerpRotation)
   private values = new HeldTargets(lerpScalar)
-  private scores = new HeldTargets(lerpScalar)
 
   /** Present bone names define the slot order for the lifetime of the rig. */
   constructor(bones: readonly string[], bindings: Bindings) {
@@ -80,26 +120,19 @@ export class AvatarDriverCore {
 
   // Only the newest detection between draws contributes samples to the filters.
   observe(frame: TrackingFrame, seq = 0, newEpoch = false) {
-    if (!newEpoch && (frame.timestamp < this.timestamp || (frame.timestamp === this.timestamp && seq <= this.seq))) return
+    const timestamp = this.webcam?.timestamp ?? -Infinity
+    if (!newEpoch && (frame.timestamp < timestamp || (frame.timestamp === timestamp && seq <= this.seq))) return
+    this.webcam = frame
     this.pending = frame
-    this.timestamp = frame.timestamp
     this.seq = seq
   }
 
   get detectedHead() {
-    return this.seesFace ? this.rotations.get('head')!.filtered.clone() : null
+    return (this.phone?.targets ?? this.webcamFace).detectedHead
   }
 
   private sample(f: TrackingFrame, parts: DriverSettings['parts']) {
     const { timestamp: t, body } = f
-    const face = parts.face && f.face
-    this.seesFace = !!face
-    if (face) {
-      this.rotations.sample('head', new Quaternion(...face.rotation), t)
-      this.values.sample('gazeX', face.gaze.x, t)
-      this.values.sample('gazeY', face.gaze.y, t)
-      for (const [name, v] of Object.entries(face.blendshapes)) this.scores.sample(name, v, t)
-    }
     if (parts.torso && body?.torso) this.rotations.sample('spine', new Quaternion(...body.torso), t)
     for (const side of sides) {
       const arm = parts.arms && body?.[`${side}Arm`],
@@ -118,36 +151,40 @@ export class AvatarDriverCore {
   }
 
   /** Consume both rotation arrays before the next draw; undefined slots receive no write. */
-  update(now: number, dt: number, settings: DriverSettings, cameraOrbit = rest) {
+  update(now: number, dt: number, settings: DriverSettings, cameraOrbit = rest, phone?: FaceSample) {
+    const selected = selectFace(now, this.webcam, phone)
+    if (phone && selected === phone) {
+      if (this.phone?.sample !== phone) {
+        const targets = this.phone?.targets ?? new FaceTargets()
+        targets.sample(phone, settings.parts.face, true)
+        this.phone = { sample: phone, targets }
+      }
+    } else this.phone = undefined
     if (this.pending) {
+      this.webcamFace.sample(this.pending, settings.parts.face, false)
       this.sample(this.pending, settings.parts)
       this.pending = undefined
     }
-    if (!settings.parts.face || !remainingWeight(now - this.timestamp)) this.seesFace = false
     const headCorrection = settings.headFront && !settings.headFront.equals(rest)
       ? settings.headFront.clone().invert()
       : undefined
     const alpha = timeAlpha(dt, responseTime(clamp(1 - settings.smoothing, 0.1, 1)))
     const faceAlpha = timeAlpha(dt, fast)
-    this.retarget(now, alpha, cameraOrbit, 'raw', headCorrection)
-    this.retarget(now, alpha, cameraOrbit, 'filtered', headCorrection)
-    const gazeAxis = (key: string) => {
-      const c = this.values.read(key, now, faceAlpha)
-      return c ? c.filtered * c.weight : 0
-    }
-    const gaze = { x: gazeAxis('gazeX'), y: gazeAxis('gazeY') }
-    const blendshapes: Record<string, number> = {}
-    for (const key of this.scores.keys()) {
-      const c = this.scores.read(key, now, faceAlpha)!
-      if (c.weight) blendshapes[key] = c.weight * c.filtered
-    }
-    const expressions = this.expressions.update(this.values.get('gazeX')?.weight ? { blendshapes, gaze } : null)
-    return { raw: this.raw, rotations: this.filtered, expressions, blendshapes }
+    this.rotations.advance(now, alpha)
+    this.values.advance(now, alpha)
+    this.webcamFace.advance(now, alpha, faceAlpha, settings.parts.face)
+    this.phone?.targets.advance(now, alpha, faceAlpha, settings.parts.face)
+    const face = this.phone?.targets ?? this.webcamFace
+    this.retarget(now, cameraOrbit, 'raw', face, headCorrection)
+    this.retarget(now, cameraOrbit, 'filtered', face, headCorrection)
+    const input = face.expressionInput()
+    const expressions = this.expressions.update(input.active ? input : null)
+    return { raw: this.raw, rotations: this.filtered, expressions, blendshapes: input.blendshapes }
   }
 
-  private retarget(now: number, alpha: number, orbit: Quaternion, mode: 'raw' | 'filtered', headCorrection?: Quaternion) {
+  private retarget(now: number, orbit: Quaternion, mode: 'raw' | 'filtered', face: FaceTargets, headCorrection?: Quaternion) {
     const target = <T,>(targets: HeldTargets<T>, key: string) => {
-      const c = mode === 'raw' ? targets.get(key) : targets.read(key, now, alpha)
+      const c = targets.get(key)
       return c && { value: c[mode], weight: mode === 'raw' ? remainingWeight(now - c.time) : c.weight }
     }
     const scalar = (key: string) => {
@@ -161,7 +198,7 @@ export class AvatarDriverCore {
       return local
     }
     const world = (key: string, parent: Quaternion, fallback: Quaternion, maxWeight = 1) => {
-      const c = target(this.rotations, key)
+      const c = target(key === 'head' ? face.rotations : this.rotations, key)
       const weight = Math.min(c?.weight ?? 0, maxWeight)
       const value = c && key === 'head' && headCorrection ? headCorrection.clone().multiply(c.value) : c?.value
       const desired = value ? orbit.clone().multiply(value).slerp(fallback, 1 - weight) : fallback
