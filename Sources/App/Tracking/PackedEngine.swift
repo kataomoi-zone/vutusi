@@ -9,6 +9,20 @@ final class PackedEngine {
             let expressions, gaze, detectedHead: Int
         }
         struct Target: Decodable { let type, name: String }
+        struct Capabilities: Decodable {
+            let perfectSync: Int
+            let presetBlink, presetMouth, smilingBlink: Bool
+
+            func summary(gaze: String?) -> String {
+                var parts = ["Perfect Sync \(perfectSync)"]
+                if presetBlink { parts.append("preset blink") }
+                if presetMouth { parts.append("preset mouth") }
+                if smilingBlink { parts.append("smiling blink") }
+                parts.append(gaze.map { "\($0) gaze" } ?? "no gaze")
+                return parts.joined(separator: " · ")
+            }
+        }
+        let capabilities: Capabilities
         let size: Int
         let offsets: Offsets
         let targets: [Target]

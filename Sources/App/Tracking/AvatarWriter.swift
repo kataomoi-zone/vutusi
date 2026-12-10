@@ -10,6 +10,7 @@ final class AvatarWriter {
         let slot: Int
     }
     private let model: VRMEntity
+    let capabilitySummary: String
     let engine: PackedEngine
     private let bones: [Bone]
     private let handles: [ExpressionHandle]
@@ -27,13 +28,15 @@ final class AvatarWriter {
         let present = HumanoidBone.allCases.compactMap { bone in
             model.humanoid.nodeIndex(for: bone).map { (bone.rawValue, $0) }
         }
+        let (bindings, gaze) = try Self.bindings(model)
         let engine = try PackedEngine(
             script: script,
             config: [
-                "bones": present.map(\.0), "bindings": try Self.bindings(model),
+                "bones": present.map(\.0), "bindings": bindings,
                 "metrics": ["anchor": [anchor.x, anchor.y, anchor.z], "unit": unit] as [String: Any],
             ])
         self.engine = engine
+        capabilitySummary = engine.layout.capabilities.summary(gaze: gaze)
         bones = try present.map { name, node in
             guard let slot = engine.layout.offsets.bones[name] else {
                 throw PackedEngine.Failure("Missing bone slot: \(name)")
@@ -54,15 +57,21 @@ final class AvatarWriter {
         weights = model.makeExpressionWeights()
     }
 
-    private static func bindings(_ model: VRMEntity) throws -> [String: Any] {
-        let hasLookAt: Bool
+    private static func bindings(_ model: VRMEntity) throws -> ([String: Any], String?) {
+        let gaze: String?
         let bound: [ExpressionInfo]
         switch model.vrm {
         case .v0(let file):
             let names = Set(
                 file.blendShapeMaster.blendShapeGroups.filter { !$0.binds.isEmpty }.map(\.name))
             bound = model.availableExpressions.filter { names.contains($0.name) }
-            hasLookAt = file.firstPerson.map { $0.lookAtTypeName != .none } ?? false
+            gaze = file.firstPerson.flatMap {
+                switch $0.lookAtTypeName {
+                case .bone: "bone"
+                case .blendShape: "expression"
+                case .none: nil
+                }
+            }
         case .v1(let file):
             // VRMKit exposes preset fields, not a keyed collection; their Codable keys are the VRM names.
             typealias Expression = VRM1.Expressions.Expression
@@ -79,13 +88,13 @@ final class AvatarWriter {
                 return e?.morphTargetBinds?.isEmpty == false || e?.materialColorBinds?.isEmpty == false
                     || e?.textureTransformBinds?.isEmpty == false
             }
-            hasLookAt = file.lookAt != nil
+            gaze = file.lookAt.map { ($0.type ?? .bone).rawValue }
         }
-        return [
+        return ([
             "presets": bound.compactMap { $0.preset?.rawValue },
             "customs": bound.filter { $0.preset == nil }.map(\.name),
-            "lookAt": hasLookAt ? "bone" : "none",
-        ]
+            "lookAt": gaze == nil ? "none" : "bone",
+        ], gaze)
     }
 
     private func write(_ q: simd_quatf, to bone: Bone) {
