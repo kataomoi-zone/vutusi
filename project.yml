@@ -71,3 +71,17 @@ targets:
       configs:
         Release:
           PROVISIONING_PROFILE_SPECIFIER: vutusi Camera Extension Developer ID
+  VutusiTests:
+    type: bundle.unit-test
+    platform: macOS
+    sources:
+      - Tests
+      - Sources/App/EmissiveStrength.swift
+      - Sources/App/Tracking/HolisticResult.swift
+      - Sources/App/Tracking/Rotation.swift
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+    scheme:
+      testTargets:
+        - VutusiTests
