@@ -40,7 +40,7 @@ final class AvatarRenderer {
     private let camera = Entity()
     private let pool: CVPixelBufferPool
     private var model: VRMEntity?
-    var onEngineError: ((String?) -> Void)?
+    var onEngineState: ((_ error: String?, _ capabilities: String?) -> Void)?
     private var writer: AvatarWriter?
     var settings = TrackingSettings() { didSet { settingsDirty = true } }
     private var settingsDirty = true
@@ -123,7 +123,7 @@ final class AvatarRenderer {
         do {
             writer = try AvatarWriter(model: model, script: Bundle.main.resourceURL!.appendingPathComponent("web/engine.js"))
             settingsDirty = true
-            onEngineError?(nil)
+            onEngineState?(nil, writer?.capabilitySummary)
         } catch { stopTracking(error) }
         frame(model)
         logger.info("loaded \(url.lastPathComponent, privacy: .public)")
@@ -134,7 +134,7 @@ final class AvatarRenderer {
         if let model { renderer.entities.remove(model) }
         model = nil
         writer = nil
-        onEngineError?(nil)
+        onEngineState?(nil, nil)
     }
 
     private func stopTracking(_ error: Error) {
@@ -142,7 +142,7 @@ final class AvatarRenderer {
         writer = nil
         let message = "Tracking engine disabled: \(error.localizedDescription)"
         logger.error("\(message, privacy: .public)")
-        onEngineError?(message)
+        onEngineState?(message, nil)
     }
 
     func observe(_ envelope: TrackingEnvelope, received: Double) {
