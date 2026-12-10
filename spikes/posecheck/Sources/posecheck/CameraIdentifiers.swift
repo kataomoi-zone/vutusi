@@ -1,0 +1,1 @@
+../../../../Sources/Shared/CameraIdentifiers.swift

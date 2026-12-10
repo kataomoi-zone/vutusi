@@ -87,6 +87,7 @@ private struct MenuContent: View {
                 ForEach(avatar.models, id: \.self) { Text($0).tag($0) }
             }
         }
+        RecenterButton(avatar: avatar)
         Button("Settings…") {
             // A menu bar app is not active, so its settings window would open behind others.
             NSApp.activate()
