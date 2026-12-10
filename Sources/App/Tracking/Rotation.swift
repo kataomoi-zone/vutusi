@@ -1,4 +1,5 @@
 import Foundation
+import os
 import simd
 
 struct Euler { let x, y, z: Float }
@@ -25,6 +26,11 @@ func loadHeadFront(_ defaults: UserDefaults) -> simd_quatf {
     if let v = (defaults.array(forKey: "headFront") as? [NSNumber])?.map(\.floatValue), v.count == 4, v.allSatisfy(\.isFinite) {
         let q = simd_quatf(ix: v[0], iy: v[1], iz: v[2], r: v[3])
         if q.length.isFinite && q.length > 0 { return q.normalized }
+    }
+    if defaults.object(forKey: "headOffset") != nil {
+        // Image position and face size cannot be converted into a head rotation.
+        defaults.removeObject(forKey: "headOffset")
+        Logger(subsystem: logSubsystem, category: "HeadCalibration").notice("Head calibration reset; use Set Current Head to calibrate again.")
     }
     return .identity
 }

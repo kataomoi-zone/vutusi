@@ -20,7 +20,7 @@ Settings… in the menu bar opens a live preview with the tracking, framing, lig
 
 **`Vutusi Camera` is missing from the video app.** Quit and reopen the video app; it lists cameras only when it starts. An update of Vutusi sometimes replaces the camera extension, which needs the same.
 
-**The avatar looks up, down or sideways while I face the screen.** The camera sits above, below or beside the screen. Face the screen and press Set Current Head under Tracking in Settings…. Press it again after moving the camera.
+**The avatar looks up, down or sideways while I face the screen.** The camera sits above, below or beside the screen. Face the screen and press Set Current Head under Tracking in Settings…. Press it again after moving the camera. If you calibrated before the switch to animovi’s tracking engine, set it once more: the old calibration measured image offsets, not head rotation.
 
 **The avatar does not move, or does not follow an arm.** Turn on the camera view (the viewfinder button on the preview) to see what tracking detects. An arm follows only while its hand is in view; otherwise it rests at the side.
 

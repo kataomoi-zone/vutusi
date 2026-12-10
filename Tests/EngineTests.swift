@@ -36,6 +36,16 @@ let engineScript = root.appendingPathComponent("web/engine.js")
     }
 }
 
+@Test func legacyImageOffsetResetsToIdentity() throws {
+    let suite = UUID().uuidString
+    let defaults = try #require(UserDefaults(suiteName: suite))
+    defer { defaults.removePersistentDomain(forName: suite) }
+    defaults.set([0.0, 0.2], forKey: "headOffset")
+    #expect(loadHeadFront(defaults).vector == simd_quatf.identity.vector)
+    #expect(defaults.object(forKey: "headOffset") == nil)
+    #expect(loadHeadFront(defaults).vector == simd_quatf.identity.vector)
+}
+
 @Test func pageLatencyAndActualDrawIntervalsUseMilliseconds() throws {
     let envelope = TrackingEnvelope(
         epoch: 2, seq: 1, captureMs: 320, postMs: 345, frame: "{}", hasBlendshapes: false,

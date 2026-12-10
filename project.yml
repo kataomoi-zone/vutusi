@@ -82,6 +82,7 @@ targets:
       - Sources/App/Tracking/AvatarWriter.swift
       - Sources/App/Tracking/TrackingSettings.swift
       - Sources/App/Tracking/Rotation.swift
+      - Sources/Shared/CameraIdentifiers.swift
     dependencies:
       - package: VRMKit
         product: VRMRealityKit
