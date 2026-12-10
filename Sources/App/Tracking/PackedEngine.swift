@@ -6,7 +6,7 @@ final class PackedEngine {
     struct Layout: Decodable {
         struct Offsets: Decodable {
             let bones, blendshapes: [String: Int]
-            let expressions, gaze, detectedHead: Int
+            let expressions, gaze, detectedHead, position, quaternion: Int
         }
         struct Target: Decodable { let type, name: String }
         struct Capabilities: Decodable {
