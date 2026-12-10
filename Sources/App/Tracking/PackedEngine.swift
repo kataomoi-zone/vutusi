@@ -5,7 +5,7 @@ import JavaScriptCore
 final class PackedEngine {
     struct Layout: Decodable {
         struct Offsets: Decodable {
-            let bones: [String: Int]
+            let bones, blendshapes: [String: Int]
             let expressions, gaze, detectedHead: Int
         }
         struct Target: Decodable { let type, name: String }
@@ -38,6 +38,10 @@ final class PackedEngine {
     private let context: JSContext
     private let observeFunction, drawFunction: JSValue
     private(set) var slots: [Float]
+
+    var filteredBlendshapes: [String: Float] {
+        layout.offsets.blendshapes.compactMapValues { slots[$0].isFinite ? slots[$0] : nil }
+    }
 
     init(script: URL, config: [String: Any]) throws {
         guard let js = JSContext() else { throw Failure("Cannot create JavaScript context") }
