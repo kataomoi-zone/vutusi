@@ -18,7 +18,8 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Install esbuild
+      - &install-esbuild
+        name: Install esbuild
         working-directory: ${{ runner.temp }}
         run: |
           archive=$(npm pack --silent @esbuild/linux-x64@0.27.2)
@@ -28,6 +29,24 @@ jobs:
 
       - name: Test tracking solvers
         run: scripts/test-web.sh
+
+  sync:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - *install-esbuild
+
+      - name: Verify pinned tracking sources
+        run: |
+          scripts/sync-animovi.sh "$(cat web-src/animovi/REVISION)"
+          git diff --exit-code
+          test -z "$(git ls-files --others --exclude-standard)"
 
   swift:
     runs-on: xcode-27

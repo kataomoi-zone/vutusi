@@ -24,6 +24,13 @@ export function eulerZYXToQuat(e: EulerZYX): Quat {
   ]
 }
 
+/** Ry(heading) · Rz(lean): lean about the body's forward axis, not the camera's. */
+export function headingLeanToQuat(heading: number, lean: number): Quat {
+  const sy = Math.sin(heading / 2), cy = Math.cos(heading / 2)
+  const sz = Math.sin(lean / 2), cz = Math.cos(lean / 2)
+  return [sy * sz, sy * cz, cy * sz, cy * cz]
+}
+
 /** Unit quaternion to Euler angles. */
 export function quaternionToEulerZYX(q: Quat): EulerZYX {
   const [qx, qy, qz, qw] = q

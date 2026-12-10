@@ -1,5 +1,5 @@
 import { cross, dot, length, normalize, scale, sub, type Vector3 } from '../math/vector'
-import { toSolverSpace } from './pose-solver'
+import { solverAxes } from '../estimation/observation'
 
 export interface HandLandmark {
   x: number
@@ -22,7 +22,7 @@ export interface FingerRotation {
 
 /**
  * Hand orientation in solver space, as two perpendicular unit vectors.
- * TrackingBridge composes it with the arm chain to get the wrist bone's local
+ * AvatarDriver composes it with the arm chain to get the wrist bone's local
  * rotation.
  *
  * The palm normal alone is degenerate when it lines up with the forearm. That
@@ -66,10 +66,10 @@ function clamp01(v: number): number {
 }
 
 function calculateWristFrame(landmarks: HandLandmarks, side: HandSide): WristFrame | null {
-  const wrist = toSolverSpace(landmarks[0])
-  const indexMCP = toSolverSpace(landmarks[FINGER_INDICES.index[0]])
-  const middleMCP = toSolverSpace(landmarks[FINGER_INDICES.middle[0]])
-  const pinkyMCP = toSolverSpace(landmarks[FINGER_INDICES.pinky[0]])
+  const wrist = solverAxes(landmarks[0])
+  const indexMCP = solverAxes(landmarks[FINGER_INDICES.index[0]])
+  const middleMCP = solverAxes(landmarks[FINGER_INDICES.middle[0]])
+  const pinkyMCP = solverAxes(landmarks[FINGER_INDICES.pinky[0]])
 
   // In solver space, cross(wrist→index, wrist→pinky) points out of the back of
   // the subject's left hand, so the sign flips. The right hand's mirrored layout makes the
