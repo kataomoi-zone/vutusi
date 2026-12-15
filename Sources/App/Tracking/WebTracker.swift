@@ -22,6 +22,7 @@ final class WebTracker: NSObject, WKScriptMessageHandler, WKUIDelegate, WKNaviga
     private var isVisible = false
     /// Called when the camera view's close button hides it.
     var onHide: (() -> Void)?
+    var onDelegate: ((String) -> Void)?
     /// Called with the page's message when tracking fails: the camera does not open or
     /// goes away, or the worker fails to start or to read a frame.
     var onError: ((String) -> Void)?
@@ -29,9 +30,9 @@ final class WebTracker: NSObject, WKScriptMessageHandler, WKUIDelegate, WKNaviga
     var cameraName = "" {
         didSet { if loaded { sendCameraName() } }
     }
-    private let onResult: (HolisticResult, _ faceMetrics: [String: Float], _ jsLatencyMs: Double) -> Void
+    private let onResult: (HolisticResult, _ faceMetrics: [String: Float], _ hasBlendshapes: Bool, _ jsLatencyMs: Double) -> Void
 
-    init(onResult: @escaping (HolisticResult, [String: Float], Double) -> Void) {
+    init(onResult: @escaping (HolisticResult, [String: Float], Bool, Double) -> Void) {
         self.onResult = onResult
         let configuration = WKWebViewConfiguration()
         configuration.setURLSchemeHandler(BundleSchemeHandler(), forURLScheme: "vutusi")
@@ -135,7 +136,12 @@ final class WebTracker: NSObject, WKScriptMessageHandler, WKUIDelegate, WKNaviga
         switch message.type {
         case "result":
             guard let result = message.result else { return }
-            onResult(result, message.faceMetrics ?? [:], message.jsLatencyMs ?? 0)
+            onResult(result, message.faceMetrics ?? [:], message.blendshapes?.isEmpty == false, message.jsLatencyMs ?? 0)
+        case "ready":
+            if let delegate = message.delegate {
+                onDelegate?(delegate)
+                logger.info("tracking delegate \(delegate, privacy: .public): \(message.reason ?? "ready", privacy: .public)")
+            }
         case "loaded":
             loaded = true
             sendCameraName()
@@ -168,8 +174,11 @@ final class WebTracker: NSObject, WKScriptMessageHandler, WKUIDelegate, WKNaviga
     private struct Message: Decodable {
         var type: String
         var message: String?
+        var delegate: String?
+        var reason: String?
         var result: HolisticResult?
         var faceMetrics: [String: Float]?
+        var blendshapes: [String: Float]?
         var jsLatencyMs: Double?
     }
 }

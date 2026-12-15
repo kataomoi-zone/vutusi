@@ -19,16 +19,16 @@ let last = 0
 
 worker.onmessage = (e) => {
   const msg = e.data
+  busy = false
   if (msg.type === 'ready') {
     workerReady = true
-    post({ type: 'ready' })
+    post(msg)
   } else if (msg.type === 'result') {
-    busy = false
     // Capture to result, on the page's clock; Swift adds its own part.
-    post({ type: 'result', result: msg.result, faceMetrics: msg.faceMetrics, jsLatencyMs: performance.now() - msg.timestamp })
+    post({ type: 'result', result: msg.result, faceMetrics: msg.faceMetrics, blendshapes: msg.blendshapes, jsLatencyMs: performance.now() - msg.timestamp })
     if (overlay) draw(msg.landmarks, msg.result)
   } else {
-    busy = false
+    if (msg.fatal) workerReady = false
     post(msg)
   }
 }

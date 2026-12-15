@@ -212,12 +212,13 @@ final class AvatarController {
             status = "renderer failed: \(error.localizedDescription)"
             return
         }
-        tracker = WebTracker { [renderer, weak self] result, faceMetrics, jsLatencyMs in
-            renderer?.apply(result, faceMetrics: faceMetrics, jsLatencyMs: jsLatencyMs)
+        tracker = WebTracker { [renderer, weak self] result, faceMetrics, hasBlendshapes, jsLatencyMs in
+            renderer?.apply(result, faceMetrics: faceMetrics, hasBlendshapes: hasBlendshapes, jsLatencyMs: jsLatencyMs)
             // Checked first: assigning on every result would redraw the menu 25 times a second.
             if self?.trackingError != nil { self?.trackingError = nil }
         }
         tracker?.cameraName = cameraName
+        tracker?.onDelegate = { [renderer] in renderer?.trackingDelegate = $0 }
         tracker?.onHide = { [weak self] in self?.showsCameraView = false }
         tracker?.onError = { [weak self] message in
             self?.trackingError = message.split(separator: "\n").first.map(String.init) ?? message
