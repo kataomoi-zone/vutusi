@@ -1,0 +1,299 @@
+[
+  {
+    "timestamp": 0,
+    "source": {
+      "width": 1920,
+      "height": 1080
+    },
+    "face": {
+      "rotation": [
+        0.029197927397892454,
+        -0.051538049395610935,
+        0.0010395929720313551,
+        0.9982435723542703
+      ],
+      "gaze": {
+        "x": -0.006269592476491136,
+        "y": 0.08882417182380631
+      },
+      "blendshapes": {
+        "_neutral": 0,
+        "browDownLeft": 0.0118,
+        "browDownRight": 0.0049,
+        "browInnerUp": 0.1497,
+        "browOuterUpLeft": 0.1134,
+        "browOuterUpRight": 0.1901,
+        "cheekPuff": 0,
+        "cheekSquintLeft": 0,
+        "cheekSquintRight": 0,
+        "eyeBlinkLeft": 0.188,
+        "eyeBlinkRight": 0.1023,
+        "eyeLookDownLeft": 0.3947,
+        "eyeLookDownRight": 0.3854,
+        "eyeLookInLeft": 0.0199,
+        "eyeLookInRight": 0.1406,
+        "eyeLookOutLeft": 0.1453,
+        "eyeLookOutRight": 0.0341,
+        "eyeLookUpLeft": 0.0159,
+        "eyeLookUpRight": 0.0143,
+        "eyeSquintLeft": 0.2534,
+        "eyeSquintRight": 0.2157,
+        "eyeWideLeft": 0.0032,
+        "eyeWideRight": 0.005,
+        "jawForward": 0,
+        "jawLeft": 0.0017,
+        "jawOpen": 0.0035,
+        "jawRight": 0,
+        "mouthClose": 0.0009,
+        "mouthDimpleLeft": 0.008,
+        "mouthDimpleRight": 0.0061,
+        "mouthFrownLeft": 0.0003,
+        "mouthFrownRight": 0.0003,
+        "mouthFunnel": 0.0003,
+        "mouthLeft": 0.0105,
+        "mouthLowerDownLeft": 0.0001,
+        "mouthLowerDownRight": 0.0001,
+        "mouthPressLeft": 0.1,
+        "mouthPressRight": 0.0889,
+        "mouthPucker": 0.0051,
+        "mouthRight": 0.0001,
+        "mouthRollLower": 0.0205,
+        "mouthRollUpper": 0.0077,
+        "mouthShrugLower": 0.0505,
+        "mouthShrugUpper": 0.0076,
+        "mouthSmileLeft": 0.0011,
+        "mouthSmileRight": 0.0009,
+        "mouthStretchLeft": 0.0014,
+        "mouthStretchRight": 0.0012,
+        "mouthUpperUpLeft": 0.0001,
+        "mouthUpperUpRight": 0.0001,
+        "noseSneerLeft": 0,
+        "noseSneerRight": 0
+      }
+    },
+    "placement": {
+      "anchor": {
+        "x": -0.0017777777777777792,
+        "y": 0.020100000000000007
+      },
+      "scale": 0.21411569619723048
+    },
+    "body": {
+      "torso": [
+        -0.00007654401107953675,
+        0.004425292396261879,
+        -0.01729418235351924,
+        0.9998406483960057
+      ],
+      "leftArm": null,
+      "rightArm": null
+    },
+    "leftHand": null,
+    "rightHand": null,
+    "view": {
+      "shoulderWidth": 2.9974742448175795,
+      "shoulderToFaceX": 0.11873124051029296,
+      "shoulderToFaceY": -2.0246063586141108,
+      "shoulderDepthRatio": -0.008847657251784347,
+      "shoulderVisibility": 0.9991
+    }
+  },
+  {
+    "timestamp": 2,
+    "source": {
+      "width": 1920,
+      "height": 1080
+    },
+    "face": {
+      "rotation": [
+        0.0640287255337017,
+        -0.10992853880630768,
+        -0.12568534303085446,
+        0.9838796843159515
+      ],
+      "gaze": {
+        "x": 0.003479842781202662,
+        "y": 0.16483918128654912
+      },
+      "blendshapes": {
+        "_neutral": 0,
+        "browDownLeft": 0.0128,
+        "browDownRight": 0.0102,
+        "browInnerUp": 0.0634,
+        "browOuterUpLeft": 0.1768,
+        "browOuterUpRight": 0.1584,
+        "cheekPuff": 0,
+        "cheekSquintLeft": 0,
+        "cheekSquintRight": 0,
+        "eyeBlinkLeft": 0.297,
+        "eyeBlinkRight": 0.2316,
+        "eyeLookDownLeft": 0.565,
+        "eyeLookDownRight": 0.5889,
+        "eyeLookInLeft": 0.0069,
+        "eyeLookInRight": 0.3103,
+        "eyeLookOutLeft": 0.3247,
+        "eyeLookOutRight": 0.0135,
+        "eyeLookUpLeft": 0.0068,
+        "eyeLookUpRight": 0.0067,
+        "eyeSquintLeft": 0.1788,
+        "eyeSquintRight": 0.2075,
+        "eyeWideLeft": 0.0018,
+        "eyeWideRight": 0.0027,
+        "jawForward": 0,
+        "jawLeft": 0.0008,
+        "jawOpen": 0.0032,
+        "jawRight": 0.0001,
+        "mouthClose": 0.0006,
+        "mouthDimpleLeft": 0.0204,
+        "mouthDimpleRight": 0.0072,
+        "mouthFrownLeft": 0,
+        "mouthFrownRight": 0,
+        "mouthFunnel": 0.0012,
+        "mouthLeft": 0.0012,
+        "mouthLowerDownLeft": 0.0001,
+        "mouthLowerDownRight": 0.0002,
+        "mouthPressLeft": 0.1124,
+        "mouthPressRight": 0.0266,
+        "mouthPucker": 0.0636,
+        "mouthRight": 0.0052,
+        "mouthRollLower": 0.0103,
+        "mouthRollUpper": 0.0083,
+        "mouthShrugLower": 0.0163,
+        "mouthShrugUpper": 0.0057,
+        "mouthSmileLeft": 0.0004,
+        "mouthSmileRight": 0.0003,
+        "mouthStretchLeft": 0.0001,
+        "mouthStretchRight": 0.0006,
+        "mouthUpperUpLeft": 0.0002,
+        "mouthUpperUpRight": 0.0001,
+        "noseSneerLeft": 0,
+        "noseSneerRight": 0
+      }
+    },
+    "placement": {
+      "anchor": {
+        "x": -0.1816888888888889,
+        "y": -0.00029999999999996696
+      },
+      "scale": 0.21576485142652657
+    },
+    "body": {
+      "torso": [
+        0.006943582250467454,
+        -0.09498384500201873,
+        -0.0725768218644647,
+        0.9928053488888028
+      ],
+      "leftArm": null,
+      "rightArm": null
+    },
+    "leftHand": null,
+    "rightHand": null,
+    "view": {
+      "shoulderWidth": 2.964465980175311,
+      "shoulderToFaceX": 0.8338295599196581,
+      "shoulderToFaceY": -1.952125182647876,
+      "shoulderDepthRatio": 0.1877984300747616,
+      "shoulderVisibility": 0.9953
+    }
+  },
+  {
+    "timestamp": 4,
+    "source": {
+      "width": 1920,
+      "height": 1080
+    },
+    "face": {
+      "rotation": [
+        0.009997381784865748,
+        0.010780613737218305,
+        0.06605867135384713,
+        0.9977074133551684
+      ],
+      "gaze": {
+        "x": 0.0458909758640553,
+        "y": 0.08594757198108541
+      },
+      "blendshapes": {
+        "_neutral": 0,
+        "browDownLeft": 0.0096,
+        "browDownRight": 0.0082,
+        "browInnerUp": 0.0832,
+        "browOuterUpLeft": 0.2012,
+        "browOuterUpRight": 0.1364,
+        "cheekPuff": 0,
+        "cheekSquintLeft": 0,
+        "cheekSquintRight": 0,
+        "eyeBlinkLeft": 0.2616,
+        "eyeBlinkRight": 0.1956,
+        "eyeLookDownLeft": 0.5084,
+        "eyeLookDownRight": 0.5082,
+        "eyeLookInLeft": 0.0148,
+        "eyeLookInRight": 0.1633,
+        "eyeLookOutLeft": 0.181,
+        "eyeLookOutRight": 0.0277,
+        "eyeLookUpLeft": 0.0105,
+        "eyeLookUpRight": 0.0081,
+        "eyeSquintLeft": 0.2611,
+        "eyeSquintRight": 0.2345,
+        "eyeWideLeft": 0.0029,
+        "eyeWideRight": 0.0017,
+        "jawForward": 0,
+        "jawLeft": 0.0015,
+        "jawOpen": 0.0028,
+        "jawRight": 0,
+        "mouthClose": 0.0006,
+        "mouthDimpleLeft": 0.0064,
+        "mouthDimpleRight": 0.0048,
+        "mouthFrownLeft": 0.0001,
+        "mouthFrownRight": 0.0002,
+        "mouthFunnel": 0.0005,
+        "mouthLeft": 0.0034,
+        "mouthLowerDownLeft": 0.0001,
+        "mouthLowerDownRight": 0.0001,
+        "mouthPressLeft": 0.0703,
+        "mouthPressRight": 0.0505,
+        "mouthPucker": 0.0109,
+        "mouthRight": 0.0005,
+        "mouthRollLower": 0.0089,
+        "mouthRollUpper": 0.0052,
+        "mouthShrugLower": 0.0294,
+        "mouthShrugUpper": 0.009,
+        "mouthSmileLeft": 0.0008,
+        "mouthSmileRight": 0.0006,
+        "mouthStretchLeft": 0.0011,
+        "mouthStretchRight": 0.0006,
+        "mouthUpperUpLeft": 0.0002,
+        "mouthUpperUpRight": 0.0003,
+        "noseSneerLeft": 0,
+        "noseSneerRight": 0
+      }
+    },
+    "placement": {
+      "anchor": {
+        "x": 0.1255111111111111,
+        "y": 0.0006999999999999784
+      },
+      "scale": 0.21131559716437942
+    },
+    "body": {
+      "torso": [
+        0.0008328042364935145,
+        0.017071441517659807,
+        0.0487184124861569,
+        0.9986663049319535
+      ],
+      "leftArm": null,
+      "rightArm": null
+    },
+    "leftHand": null,
+    "rightHand": null,
+    "view": {
+      "shoulderWidth": 3.1142611872190664,
+      "shoulderToFaceX": -0.18256001116552062,
+      "shoulderToFaceY": -1.9397526992820344,
+      "shoulderDepthRatio": -0.034128180487806525,
+      "shoulderVisibility": 0.9963
+    }
+  }
+]

@@ -20,3 +20,4 @@
 # Built by scripts/build-web.sh
 /web/vendor/
 /web/worker.js
+/web/engine.js

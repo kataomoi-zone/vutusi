@@ -6,10 +6,10 @@ export const HolisticLandmarker = {
     self.ModuleFactory = undefined
     return {
       close() {},
-      detectForVideo() {
-        if (delegate === 'CPU') throw Error('CPU unavailable')
+      detectForVideo(_, time) {
+        if (delegate === 'CPU' && time > 1) throw Error('CPU unavailable')
         return {
-          faceLandmarks: [], poseLandmarks: [], leftHandLandmarks: [], rightHandLandmarks: [],
+          poseWorldLandmarks: [], faceLandmarks: [], poseLandmarks: [], leftHandLandmarks: [], rightHandLandmarks: [],
           faceBlendshapes: outputFaceBlendshapes ? [{ categories: [{ categoryName: 'jawOpen', score: 0.25 }] }] : [],
         }
       },

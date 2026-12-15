@@ -1,38 +1,34 @@
-// Known-pose check: feed fixed solver outputs through the app's
-// TrackingApplier and render each, so the bone mapping can be checked by eye on
-// VRM 0.x and 1.0 models.
-//
-// Usage: posecheck <out-dir> <model.vrm>...
-
 import CoreImage
 import Foundation
 import Metal
 import RealityKit
 import VRMRealityKit
 
-let poses: [(name: String, json: String)] = [
-    // Avatar turns its head to its own left (viewer's right), arms down.
-    ("head-yaw-left-30", #"{"face":{"head":{"pitch":0,"yaw":0.5236,"roll":0},"eyes":{"leftBlink":0,"rightBlink":0,"gazeX":0,"gazeY":0},"mouth":{"open":0,"smile":0}}}"#),
-    // Head tilts back (chin up) and rolls toward the avatar's left shoulder.
-    ("head-pitch-up-roll-left", #"{"face":{"head":{"pitch":0.35,"yaw":0,"roll":0.35},"eyes":{"leftBlink":0,"rightBlink":0,"gazeX":0,"gazeY":0},"mouth":{"open":0,"smile":0}}}"#),
-    // Right arm straight out sideways (T-pose), left arm down.
-    ("right-arm-out", #"{"pose":{"spine":{"pitch":0,"yaw":0,"roll":0},"rightArm":{"shoulder":{"x":0,"y":0,"z":0},"elbow":{"x":0,"y":0,"z":0}}}}"#),
-    // Right upper arm out, forearm bent 90° forward (toward the camera).
-    ("right-elbow-forward", #"{"pose":{"spine":{"pitch":0,"yaw":0,"roll":0},"rightArm":{"shoulder":{"x":0,"y":0,"z":0},"elbow":{"x":0,"y":1.5708,"z":0}}}}"#),
-    // Both arms out, left hand a fist, right hand open.
-    ("left-fist", #"{"pose":{"spine":{"pitch":0,"yaw":0,"roll":0},"leftArm":{"shoulder":{"x":0,"y":0,"z":0},"elbow":{"x":0,"y":0,"z":0}},"rightArm":{"shoulder":{"x":0,"y":0,"z":0},"elbow":{"x":0,"y":0,"z":0}}},"leftHand":{"thumb":{"curl":1,"spread":0},"index":{"curl":1,"spread":0},"middle":{"curl":1,"spread":0},"ring":{"curl":1,"spread":0},"pinky":{"curl":1,"spread":0}},"rightHand":{"thumb":{"curl":0,"spread":0},"index":{"curl":0,"spread":0},"middle":{"curl":0,"spread":0},"ring":{"curl":0,"spread":0},"pinky":{"curl":0,"spread":0}}}"#),
-    // Avatar's left eye closed, mouth open, gaze toward the avatar's left.
-    ("blink-left-mouth-open", #"{"face":{"head":{"pitch":0,"yaw":0,"roll":0},"eyes":{"leftBlink":1,"rightBlink":0,"gazeX":1,"gazeY":0},"mouth":{"open":1,"smile":0}}}"#),
-    // Spine turned toward the avatar's left.
-    ("spine-yaw-left", #"{"pose":{"spine":{"pitch":0,"yaw":0.5,"roll":0}}}"#),
-]
+// Run scripts/build-web.sh first, then posecheck <engine.js> <out-dir> <model.vrm>…
+private func poses() -> [(String, [String: Any])] {
+    func face(_ q: simd_quatf, gaze: Float = 0, scores: [String: Float] = [:]) -> [String: Any] {
+        ["rotation": q.components, "gaze": ["x": gaze, "y": 0], "blendshapes": scores]
+    }
+    func arm(_ flex: Float) -> [String: Any] { ["upper": [0, 0, 0, 1], "elbowFlex": flex] }
+    let fingers = Dictionary(uniqueKeysWithValues: ["thumb", "index", "middle", "ring", "pinky"].map { ($0, ["curl": 1, "spread": 0]) })
+    return [
+        ("head-yaw-left-30", ["face": face(quat(Euler(x: 0, y: 0.5236, z: 0)))]),
+        ("head-pitch-up-roll-left", ["face": face(quat(Euler(x: 0.35, y: 0, z: 0.35)))]),
+        ("right-arm-out", ["body": ["rightArm": arm(0)]]),
+        ("right-elbow-forward", ["body": ["rightArm": arm(.pi / 2)]]),
+        ("left-fist", ["body": ["leftArm": arm(0), "rightArm": arm(0)], "leftHand": ["fingers": fingers]]),
+        ("blink-left-mouth-open", ["face": face(.identity, gaze: 1, scores: ["eyeBlinkLeft": 1, "jawOpen": 1])]),
+        ("spine-yaw-left", ["body": ["torso": quat(Euler(x: 0, y: 0.5, z: 0)).components]]),
+        ("spine-lean", ["body": ["torso": quat(Euler(x: 0, y: 0, z: 0.3)).components]])
+    ]
+}
 
 let width = 640, height = 360
 
 @MainActor
 func run() async throws {
     let args = CommandLine.arguments
-    let outDir = URL(fileURLWithPath: args[1], isDirectory: true)
+    let outDir = URL(fileURLWithPath: args[2], isDirectory: true)
     try FileManager.default.createDirectory(at: outDir, withIntermediateDirectories: true)
     let device = MTLCreateSystemDefaultDevice()!
     let descriptor = MTLTextureDescriptor.texture2DDescriptor(
@@ -40,19 +36,24 @@ func run() async throws {
     descriptor.usage = [.renderTarget, .shaderRead, .shaderWrite]
     descriptor.storageMode = .shared
 
-    for path in args.dropFirst(2) {
+    for path in args.dropFirst(3) {
         let url = URL(fileURLWithPath: path)
         let label = url.deletingPathExtension().lastPathComponent
-        for (name, json) in poses {
+        for (name, frame) in poses() {
             let model = try await VRMEntityLoader(withURL: url, outputColorSpace: .sRGB, compensatesToneMapping: false).loadEntity()
             model.isAutomaticUpdateEnabled = false
             model.update(deltaTime: 0)
-            let applier = TrackingApplier(model: model)
-            applier.smoothing = 0
-            let result = try JSONDecoder().decode(HolisticResult.self, from: Data(json.utf8))
-            applier.update(result)
+            let writer = try AvatarWriter(model: model, script: URL(fileURLWithPath: args[1]))
+            var settings = TrackingSettings()
+            settings.smoothing = 0
+            try writer.engine.observe(epoch: 1, seq: 1, frame: PackedEngine.json(frame), timestamp: 0)
+            try writer.engine.draw(now: 1, dt: 1 / 30, settings: settings.json())
+            writer.apply()
             model.update(deltaTime: 1.0 / 30)
 
+            for bone: HumanoidBone in [.spine, .head, .rightUpperArm, .rightLowerArm] {
+                if let node = model.humanoid.node(for: bone) { print(label, name, bone.rawValue, node.orientation(relativeTo: nil).vector) }
+            }
             let renderer = try RealityRenderer()
             renderer.cameraSettings.isToneMappingEnabled = false
             renderer.cameraSettings.colorBackground = .color(CGColor(gray: 0.3, alpha: 1))

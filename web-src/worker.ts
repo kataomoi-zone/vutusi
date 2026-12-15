@@ -1,8 +1,6 @@
-// TrackingApplier still consumes landmark ratios alongside animovi's solver output.
-// Blendshapes require the MediaPipe 1.2.0 fix for https://github.com/google-ai-edge/mediapipe/issues/5576.
-
 import { FilesetResolver, HolisticLandmarker } from './vendor/vision_bundle.mjs'
-import { solveHolistic } from './animovi/solver/holistic-solver'
+import { detectionFromResult } from './animovi/src/lib/tracking/detection'
+import { trackingFrameFromDetection } from './animovi/src/lib/tracking/tracking-frame'
 import { nextDelegate, type DelegateState } from './delegate'
 
 // WebKit compiles Metal shaders per app: a cold GPU produced no blendshape frame in 40 s.
@@ -43,39 +41,15 @@ function initFailed(err: unknown) {
 
 init().catch(initFailed)
 
-type Landmark = { x: number; y: number; z: number }
+let seq = 0
 
-// Face mesh indices; "left" is the subject's left, as in animovi's face-solver.ts.
-const LEFT_EYE = { upper: 386, lower: 374, outer: 263, inner: 362 }
-const RIGHT_EYE = { upper: 159, lower: 145, outer: 33, inner: 133 }
-const UPPER_LIP = 13, LOWER_LIP = 14, MOUTH_LEFT = 291, MOUTH_RIGHT = 61
-
-/**
- * Ratios that do not change with the distance to the camera: each eye's opening over
- * its own width, and the mouth's opening and width over the distance between the outer
- * eye corners. Distances are 3D in pixels (z is in x's units), so turning the head
- * shrinks the width and the gap alike.
- */
-function faceMetrics(face: Landmark[], width: number, height: number): Record<string, number> {
-  const dist = (a: number, b: number) =>
-    Math.hypot((face[a].x - face[b].x) * width, (face[a].y - face[b].y) * height, (face[a].z - face[b].z) * width)
-  const eye = (e: typeof LEFT_EYE) => dist(e.upper, e.lower) / dist(e.outer, e.inner)
-  const interocular = dist(LEFT_EYE.outer, RIGHT_EYE.outer)
-  return {
-    eyeLeft: eye(LEFT_EYE),
-    eyeRight: eye(RIGHT_EYE),
-    mouthOpen: dist(UPPER_LIP, LOWER_LIP) / interocular,
-    mouthWidth: dist(MOUTH_LEFT, MOUTH_RIGHT) / interocular,
-  }
-}
-
-self.onmessage = async (e: MessageEvent<{ bitmap: ImageBitmap; timestamp: number }>) => {
-  const { bitmap, timestamp } = e.data
+self.onmessage = async (e: MessageEvent<{ bitmap: ImageBitmap; captureMs: number; epoch: number; overlay: boolean }>) => {
+  const { bitmap, captureMs, epoch, overlay } = e.data
   try {
     if (!landmarker) return
     let r
     try {
-      r = landmarker.detectForVideo(bitmap, timestamp)
+      r = landmarker.detectForVideo(bitmap, captureMs)
     } catch (err) {
       const previous = state.delegate
       state = nextDelegate(state, 'detectError')
@@ -90,31 +64,14 @@ self.onmessage = async (e: MessageEvent<{ bitmap: ImageBitmap; timestamp: number
       return
     }
     state = nextDelegate(state, 'success')
-    const result = solveHolistic({
-      face: r.faceLandmarks[0] ?? [],
-      pose: r.poseLandmarks[0] ?? [],
-      poseWorld: r.poseWorldLandmarks?.[0] ?? [],
-      leftHand: r.leftHandLandmarks[0] ?? [],
-      rightHand: r.rightHandLandmarks[0] ?? [],
-    })
-    // Kept apart so that a failure here never costs the tracking result.
-    let metrics: Record<string, number> = {}
-    try {
-      if (r.faceLandmarks[0]?.length) metrics = faceMetrics(r.faceLandmarks[0], bitmap.width, bitmap.height)
-    } catch (err) {
-      self.postMessage({ type: 'error', message: `face metrics: ${err}` })
-    }
-    // The raw landmarks are drawn over the camera view (main.js) and go no further.
-    const landmarks = {
-      face: r.faceLandmarks[0] ?? [],
-      pose: r.poseLandmarks[0] ?? [],
-      leftHand: r.leftHandLandmarks[0] ?? [],
-      rightHand: r.rightHandLandmarks[0] ?? [],
-    }
-    const blendshapes = Object.fromEntries((r.faceBlendshapes[0]?.categories ?? []).map(c => [c.categoryName, c.score]))
-    self.postMessage({ type: 'result', result, blendshapes, faceMetrics: metrics, landmarks, timestamp })
+    const detection = detectionFromResult(r, { width: bitmap.width, height: bitmap.height })
+    const frame = trackingFrameFromDetection(detection, captureMs)
+    const { face, pose, leftHand, rightHand, blendshapes } = detection
+    self.postMessage({ type: 'result', epoch, seq: ++seq, captureMs, frame,
+      hasBlendshapes: blendshapes.length > 0,
+      landmarks: overlay ? { face, pose, leftHand, rightHand } : undefined })
   } catch (err) {
-    self.postMessage({ type: 'error', message: `detect: ${err}`, timestamp })
+    self.postMessage({ type: 'error', message: `detect: ${err}`, captureMs })
   } finally {
     bitmap.close()
   }

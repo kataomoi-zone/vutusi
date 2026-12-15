@@ -109,13 +109,14 @@ struct SettingsView: View {
                     }
                 }
                 LabeledContent("Front") {
-                    HStack {
-                        Text(Self.degrees(avatar.headOffset))
-                            .monospacedDigit()
-                            .foregroundStyle(.secondary)
-                        Button("Set Current Head") { avatar.setCurrentHeadAsFront() }
-                            .disabled(!avatar.trackedParts.contains(.face))
-                    }
+                    Text(avatar.headFront.frontDescription)
+                        .monospacedDigit()
+                        .foregroundStyle(.secondary)
+                }
+                HStack {
+                    Spacer()
+                    Button("Set Current Head") { avatar.setCurrentHeadAsFront() }
+                        .disabled(!avatar.trackedParts.contains(.face))
                 }
                 Text("Face the screen and press, when the camera sits above, below or beside it.")
                     .font(.caption)
@@ -228,14 +229,6 @@ struct SettingsView: View {
     }
 
     /// The head offset in whole degrees.
-    private static func degrees(_ head: PitchYawRoll) -> String {
-        // "Straight" only when unset, so a small correction that rounds to 0° still shows.
-        if head.pitch == 0 && head.yaw == 0 { return "Straight" }
-        let pitch = Int((head.pitch * 180 / .pi).rounded())
-        let yaw = Int((head.yaw * 180 / .pi).rounded())
-        return "pitch \(pitch)° yaw \(yaw)°"
-    }
-
     /// A color picker's binding onto sRGB components.
     private func color(_ components: Binding<[Float]>) -> Binding<Color> {
         Binding {

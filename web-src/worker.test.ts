@@ -14,13 +14,15 @@ test('the worker recreates the loader for GPU and resumes posting solver results
   await import('./worker')
   await started
   assert.equal(messages.at(-1).delegate, 'CPU')
-  for (let timestamp = 1; timestamp <= 4; timestamp++) {
-    await self.onmessage({ data: { timestamp, bitmap: { close() {} } } })
+  for (let timestamp = 1; timestamp <= 5; timestamp++) {
+    await self.onmessage({ data: { captureMs: timestamp, epoch: 7, bitmap: { width: 640, height: 480, close() {} } } })
   }
-  assert.deepEqual(messages.slice(1).map(m => m.type), ['error', 'error', 'ready', 'result'])
-  assert.equal(messages[3].delegate, 'GPU')
-  assert.match(messages[3].reason, /CPU unavailable/)
-  assert.deepEqual(messages[4].blendshapes, { jawOpen: 0.25 })
-  assert.deepEqual(messages[4].faceMetrics, {})
-  assert.deepEqual(messages[4].result, { face: null, pose: null, leftHand: null, rightHand: null })
+  assert.deepEqual(messages.slice(1).map(m => m.type), ['result', 'error', 'error', 'ready', 'result'])
+  assert.equal(messages[4].delegate, 'GPU')
+  assert.match(messages[4].reason, /CPU unavailable/)
+  const results = messages.filter(m => m.type === 'result')
+  assert.deepEqual(results.map(m => [m.epoch, m.seq, m.captureMs]), [[7, 1, 1], [7, 2, 5]])
+  assert.equal(results[1].hasBlendshapes, true)
+  assert.deepEqual(results[1].frame, { timestamp: 5, source: { width: 640, height: 480 }, face: null,
+    placement: null, body: null, leftHand: null, rightHand: null, view: null })
 })

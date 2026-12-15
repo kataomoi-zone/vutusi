@@ -40,20 +40,13 @@ final class AvatarRenderer {
     private let camera = Entity()
     private let pool: CVPixelBufferPool
     private var model: VRMEntity?
-    private var applier: TrackingApplier?
-    /// 0 (none) to 1; see TrackingApplier.smoothing.
-    var smoothing = TrackingApplier.defaultSmoothing {
-        didSet { applier?.smoothing = smoothing }
-    }
-    var trackedParts = Set(TrackingPart.allCases) {
-        didSet { applier?.trackedParts = trackedParts }
-    }
-    /// See TrackingApplier.headOffset.
-    var headOffset = PitchYawRoll(pitch: 0, yaw: 0, roll: 0) {
-        didSet { applier?.headOffset = headOffset }
-    }
-    /// See TrackingApplier.detectedHead.
-    var detectedHead: PitchYawRoll? { applier?.detectedHead }
+    var onEngineError: ((String?) -> Void)?
+    private var writer: AvatarWriter?
+    var settings = TrackingSettings() { didSet { settingsDirty = true } }
+    private var settingsDirty = true
+    private var captureClock = CaptureClock()
+    private var drawClock = DrawClock()
+    var detectedHead: simd_quatf? { writer?.detectedHead }
     var trackingDelegate = "unknown"
     private var stats = TrackingStats()
     /// The newest tracking result not yet rendered: when it arrived, and the page's latency.
@@ -126,10 +119,12 @@ final class AvatarRenderer {
         if let old = self.model { renderer.entities.remove(old) }
         renderer.entities.append(model)
         self.model = model
-        applier = TrackingApplier(model: model)
-        applier?.smoothing = smoothing
-        applier?.trackedParts = trackedParts
-        applier?.headOffset = headOffset
+        writer = nil
+        do {
+            writer = try AvatarWriter(model: model, script: Bundle.main.resourceURL!.appendingPathComponent("web/engine.js"))
+            settingsDirty = true
+            onEngineError?(nil)
+        } catch { stopTracking(error) }
         frame(model)
         logger.info("loaded \(url.lastPathComponent, privacy: .public)")
     }
@@ -138,22 +133,31 @@ final class AvatarRenderer {
         loadGeneration += 1
         if let model { renderer.entities.remove(model) }
         model = nil
-        applier = nil
+        writer = nil
+        onEngineError?(nil)
     }
 
-    /// Poses the model from a tracking result; the next rendered frame shows it.
-    func apply(_ result: HolisticResult, faceMetrics: [String: Float], hasBlendshapes: Bool, jsLatencyMs: Double) {
-        applier?.update(result, faceMetrics: faceMetrics)
-        unrenderedResult = (.now, jsLatencyMs)
-        stats.record(result, faceMetrics: faceMetrics, hasBlendshapes: hasBlendshapes, settings: settingsSummary)
+    private func stopTracking(_ error: Error) {
+        writer?.clearExpressions()
+        writer = nil
+        let message = "Tracking engine disabled: \(error.localizedDescription)"
+        logger.error("\(message, privacy: .public)")
+        onEngineError?(message)
+    }
+
+    func observe(_ envelope: TrackingEnvelope, received: Double) {
+        let latency = envelope.latency
+        do { try writer?.engine.observe(epoch: envelope.epoch, seq: envelope.seq, frame: envelope.frame, timestamp: captureClock.hostTime(envelope, received: received)) }
+        catch { stopTracking(error) }
+        unrenderedResult = (.now, latency)
+        stats.record(envelope, settings: settingsSummary)
     }
 
     /// The settings that change how tracking moves the avatar, for the log.
     private var settingsSummary: String {
-        let degrees = { (radians: Float) in Int((radians * 180 / .pi).rounded()) }
-        return "delegate \(trackingDelegate) " + String(format: "smoothing %.2f", smoothing)
-            + " follow \(trackedParts.map(\.rawValue).sorted().joined(separator: ","))"
-            + " front pitch \(degrees(headOffset.pitch))° yaw \(degrees(headOffset.yaw))°"
+        return "delegate \(trackingDelegate) " + String(format: "smoothing %.2f", settings.smoothing)
+            + " follow \(settings.trackedParts.map(\.rawValue).sorted().joined(separator: ","))"
+            + " front \(settings.headFront.frontDescription)"
     }
 
     func setRunning(_ running: Bool) {
@@ -260,7 +264,16 @@ final class AvatarRenderer {
             commands.waitUntilCompleted()
         }
 
-        model?.update(deltaTime: deltaTime)
+        let now = TrackingEnvelope.now
+        let dt = drawClock.advance(to: now, initial: deltaTime)
+        if let writer {
+            do {
+                try writer.engine.draw(now: now, dt: dt, settings: settingsDirty ? settings.json() : nil)
+                settingsDirty = false
+                writer.apply()
+            } catch { stopTracking(error) }
+        }
+        model?.update(deltaTime: dt)
         frameInFlight = true
         let result = unrenderedResult
         unrenderedResult = nil
@@ -268,7 +281,7 @@ final class AvatarRenderer {
         nonisolated(unsafe) let frame = pixelBuffer
         do {
             let output = try RealityRenderer.CameraOutput(.singleProjection(colorTexture: texture))
-            try renderer.updateAndRender(deltaTime: deltaTime, cameraOutput: output, onComplete: { [onFrame, weak self] _ in
+            try renderer.updateAndRender(deltaTime: dt, cameraOutput: output, onComplete: { [onFrame, weak self] _ in
                 onFrame(frame)
                 Task { @MainActor in
                     self?.frameInFlight = false
@@ -304,22 +317,15 @@ private struct TrackingStats {
     private var face = 0, pose = 0, leftHand = 0, rightHand = 0, leftArm = 0, rightArm = 0
     private var blendshapes = 0
     private var totalsMs: [Double] = []
-    private var ranges: [String: [Float]] = [:]
-
-    mutating func record(_ result: HolisticResult, faceMetrics metrics: [String: Float], hasBlendshapes: Bool, settings: String) {
-        for (name, value) in metrics { ranges[name, default: []].append(value) }
-        if let spine = result.pose?.spine {
-            ranges["spineYaw", default: []].append(spine.yaw)
-            ranges["spineRoll", default: []].append(spine.roll)
-        }
+    mutating func record(_ frame: TrackingEnvelope, settings: String) {
         results += 1
-        if hasBlendshapes { blendshapes += 1 }
-        if result.face != nil { face += 1 }
-        if result.pose != nil { pose += 1 }
-        if result.leftHand != nil { leftHand += 1 }
-        if result.rightHand != nil { rightHand += 1 }
-        if result.pose?.leftArm != nil { leftArm += 1 }
-        if result.pose?.rightArm != nil { rightArm += 1 }
+        if frame.hasBlendshapes { blendshapes += 1 }
+        if frame.detected.face { face += 1 }
+        if frame.detected.body { pose += 1 }
+        if frame.detected.leftHand { leftHand += 1 }
+        if frame.detected.rightHand { rightHand += 1 }
+        if frame.detected.leftArm { leftArm += 1 }
+        if frame.detected.rightArm { rightArm += 1 }
         flushIfDue(settings: settings)
     }
 
@@ -335,16 +341,10 @@ private struct TrackingStats {
         let sorted = totalsMs.sorted()
         let median = sorted.isEmpty ? 0 : Int(sorted[sorted.count / 2])
         let p95 = sorted.isEmpty ? 0 : Int(sorted[sorted.count * 95 / 100])
-        // min / median / max of each face metric, to set TrackingApplier's ranges from,
-        // and of the spine angles the solver hands the avatar, in radians.
-        let metrics = ranges.keys.sorted().map { name in
-            let v = ranges[name]!.sorted()
-            return String(format: "%@ %.2f/%.2f/%.2f", name, v.first!, v[v.count / 2], v.last!)
-        }.joined(separator: ", ")
         logger.info("""
             tracking \(rate, privacy: .public)/s, detected face \(detected[0])% pose \(detected[1])% blendshapes \(detected[6])% \
             hand left \(detected[2])% right \(detected[3])% arm left \(detected[4])% right \(detected[5])%, latency median \(median) ms p95 \(p95) ms; \
-            \(metrics, privacy: .public); \(settings, privacy: .public)
+            \(settings, privacy: .public)
             """)
         self = TrackingStats()
     }
