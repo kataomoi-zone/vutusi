@@ -109,13 +109,14 @@ struct SettingsView: View {
                     }
                 }
                 LabeledContent("Front") {
-                    HStack {
-                        Text(avatar.headFront.frontDescription)
-                            .monospacedDigit()
-                            .foregroundStyle(.secondary)
-                        Button("Set Current Head") { avatar.setCurrentHeadAsFront() }
-                            .disabled(!avatar.trackedParts.contains(.face))
-                    }
+                    Text(avatar.headFront.frontDescription)
+                        .monospacedDigit()
+                        .foregroundStyle(.secondary)
+                }
+                HStack {
+                    Spacer()
+                    Button("Set Current Head") { avatar.setCurrentHeadAsFront() }
+                        .disabled(!avatar.trackedParts.contains(.face))
                 }
                 Text("Face the screen and press, when the camera sits above, below or beside it.")
                     .font(.caption)
