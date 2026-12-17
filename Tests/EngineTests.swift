@@ -14,11 +14,17 @@ let engineScript = root.appendingPathComponent("web/engine.js")
             var frame: String?
             var dt: Double?
             var framing: CameraFraming?
+            var follow: CameraFollowSettings?
+            var recenter: Bool?
             var expected: [Float?]?
         }
         struct Camera: Decodable {
             struct Poles: Decodable { let minPolarAngle, maxPolarAngle: Double }
             struct Lens: Decodable { let fov: Float }
+            struct Control: Decodable { let key: String; let min, max, step, initial: Double }
+            let cameraFollowModes: [CameraFollowMode]
+            let DEFAULT_CAMERA_FOLLOW: CameraFollowMode
+            let followControls: [Control]
             let DEFAULT_FRAMING: CameraFraming
             let MIN_DISTANCE, MAX_DISTANCE: Double
             let polarLimits: Poles
@@ -35,13 +41,29 @@ let engineScript = root.appendingPathComponent("web/engine.js")
     #expect(CameraFraming.distances == camera.MIN_DISTANCE...camera.MAX_DISTANCE)
     #expect(CameraFraming.poles == camera.polarLimits.minPolarAngle...camera.polarLimits.maxPolarAngle)
     #expect(CameraFraming.fieldOfViewDegrees == camera.lens.fov)
+    #expect(CameraFollowMode.allCases == camera.cameraFollowModes)
+    let defaults = CameraFollowSettings()
+    #expect(defaults.cameraFollow == camera.DEFAULT_CAMERA_FOLLOW)
+    for (key, control, initial) in [
+        ("positionSmoothing", CameraFollowSettings.position, defaults.positionSmoothing),
+        ("angleSmoothing", CameraFollowSettings.angle, defaults.angleSmoothing),
+    ] {
+        let pinned = try #require(camera.followControls.first { $0.key == key })
+        #expect(control.range == pinned.min...pinned.max)
+        #expect(control.step == pinned.step)
+        #expect(initial == pinned.initial)
+    }
     let config = try #require(try JSONSerialization.jsonObject(with: Data(replay.config.utf8)) as? [String: Any])
     let engine = try PackedEngine(script: engineScript, config: config)
     for event in replay.events {
-        if let epoch = event.epoch, let seq = event.seq, let frame = event.frame {
+        if event.recenter == true {
+            try engine.recenter()
+        } else if let epoch = event.epoch, let seq = event.seq, let frame = event.frame {
             try engine.observe(epoch: epoch, seq: seq, frame: frame, timestamp: event.time)
         } else {
-            let json = try event.framing.map { try TrackingSettings(framing: $0).json() }
+            let json = try event.framing.map { framing in
+                try TrackingSettings(framing: framing, follow: #require(event.follow)).json()
+            }
             try engine.draw(now: event.time, dt: try #require(event.dt), settings: json)
             let expected = try #require(event.expected)
             #expect(engine.slots.count == expected.count)
@@ -135,4 +157,24 @@ let engineScript = root.appendingPathComponent("web/engine.js")
     let outsideSlider = CameraFraming(azimuth: 0.4, polar: 0.01, distance: 10, offset: [1, 2, 3])
     outsideSlider.save(defaults)
     #expect(CameraFraming.load(defaults) == outsideSlider)
+}
+
+@Test func cameraFollowPreferencesReachTheEngine() throws {
+    let suite = UUID().uuidString
+    let defaults = try #require(UserDefaults(suiteName: suite))
+    defer { defaults.removePersistentDomain(forName: suite) }
+    #expect(CameraFollowSettings.load(defaults) == CameraFollowSettings())
+    for mode in CameraFollowMode.allCases {
+        let follow = CameraFollowSettings(cameraFollow: mode, positionSmoothing: 0, angleSmoothing: 2)
+        follow.save(defaults)
+        let saved = CameraFollowSettings.load(defaults)
+        #expect(saved == follow)
+        let settings = try TrackingSettings(follow: saved).json()
+        let json = try #require(try JSONSerialization.jsonObject(with: Data(settings.utf8)) as? [String: Any])
+        #expect(json["cameraFollow"] as? String == mode.rawValue)
+        #expect(json["positionSmoothing"] as? Double == follow.positionSmoothing)
+        #expect(json["angleSmoothing"] as? Double == follow.angleSmoothing)
+    }
+    CameraFollowSettings(positionSmoothing: -1).save(defaults)
+    #expect(CameraFollowSettings.load(defaults) == CameraFollowSettings())
 }
