@@ -48,23 +48,22 @@ inline void writeLightDepth(realitykit::surface_parameters params) {
     params.surface().set_opacity(1);
 }
 
-// Standard glTF slots can cast onto MToon; their camera colors are not encoded depths.
-[[visible]] void standardCaster(realitykit::surface_parameters params) {
+inline void standardAlpha(realitykit::surface_parameters params) {
     float4 alpha = params.uniforms().custom_parameter();
     if (alpha.x > 0) {
         constexpr sampler linear(filter::linear, address::repeat);
         half opacity = params.textures().base_color().sample(linear, mtoonTextureUV(params.geometry().uv0())).a;
         if (opacity * alpha.y < alpha.x) discard_fragment();
     }
+}
+
+[[visible]] void standardCaster(realitykit::surface_parameters params) {
+    standardAlpha(params);
     writeLightDepth(params);
 }
 
 template <bool Cutout, bool Blend = false>
-inline void shadowSurfaceImpl(realitykit::surface_parameters params) {
-    if (params.uniforms().view_to_projection()[3][3] < 0.5) {
-        mtoonSurfaceImpl<Cutout>(params);
-        return;
-    }
+inline void depthAlpha(realitykit::surface_parameters params) {
     half4 flags = atlasParameter(params, mtoonRowExtraFlags);
     if (Cutout || Blend) {
         half4 transform = atlasParameter(params, mtoonRowUvTransform);
@@ -78,6 +77,15 @@ inline void shadowSurfaceImpl(realitykit::surface_parameters params) {
             atlasParameter(params, mtoonRowBaseColor), flags, atlasParameter(params, mtoonRowShadeParams));
         if (Blend && opacity < 0.5) discard_fragment();
     }
+}
+
+template <bool Cutout, bool Blend = false>
+inline void shadowSurfaceImpl(realitykit::surface_parameters params) {
+    if (params.uniforms().view_to_projection()[3][3] < 0.5) {
+        mtoonSurfaceImpl<Cutout>(params);
+        return;
+    }
+    depthAlpha<Cutout, Blend>(params);
     writeLightDepth(params);
 }
 
@@ -96,3 +104,15 @@ kernel void resolveLightDepth(texture2d<float, access::read> source [[texture(0)
     half4 packed = sample.a > 0 ? half4(half3(sample.rgb / sample.a), 1) : half4(1);
     atlas.write(packed, p + uint2(0, atlas.get_height() - source.get_height()));
 }
+
+inline void cameraZ(realitykit::surface_parameters p) {
+    float z = abs((p.uniforms().world_to_view() * float4(p.geometry().world_position(), 1)).z);
+    float f = fract(z) * 256;
+    p.surface().set_base_color(half3(0));
+    p.surface().set_emissive_color(half3(floor(z) / 128, floor(f) / 256, fract(f)));
+    p.surface().set_opacity(1);
+}
+[[visible]] void cameraDepth(realitykit::surface_parameters p) { cameraZ(p); }
+[[visible]] void cameraCutoutDepth(realitykit::surface_parameters p) { depthAlpha<true>(p); cameraZ(p); }
+[[visible]] void cameraStandardDepth(realitykit::surface_parameters p) { standardAlpha(p); cameraZ(p); }
+[[visible]] void omitDepth(realitykit::surface_parameters p) { discard_fragment(); }

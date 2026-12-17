@@ -8,10 +8,6 @@ import VRMRealityKit
 final class AvatarShadowPass {
     private enum State { case idle, active(AvatarShadows), unavailable(Float) }
     private var state = State.idle
-    private var library: MTLLibrary?
-
-    init(library: MTLLibrary? = nil) { self.library = library }
-
     var headerHeight: Int? {
         guard case .active(let pass) = state else { return nil }
         return pass.headerHeight
@@ -29,9 +25,7 @@ final class AvatarShadowPass {
             switch state {
             case .unavailable(let strength) where strength == light.shadows: return
             case .idle, .unavailable:
-                let library = try self.library ?? loadLibrary()
-                self.library = library
-                state = try AvatarShadows(model: model, queue: queue, library: library).map(State.active) ?? .unavailable(light.shadows)
+                state = try AvatarShadows(model: model, queue: queue, library: loadLibrary()).map(State.active) ?? .unavailable(light.shadows)
             case .active: break
             }
             if case .active(let pass) = state { try await pass.render(model: model, renderer: renderer, light: light, validate: validate) }
@@ -208,13 +202,7 @@ final class AvatarShadows {
                               threadsPerThreadgroup: .init(width: 16, height: 16, depth: 1))
             e.endEncoding()
         }
-        try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
-            cmd.addCompletedHandler { finished in
-                if let error = finished.error { continuation.resume(throwing: error) }
-                else { continuation.resume() }
-            }
-            cmd.commit()
-        }
+        try await cmd.complete()
     }
 
     func render(model: GLTFEntity, renderer: RealityRenderer, light: Light, validate: @MainActor () throws -> Void) async throws {
@@ -253,7 +241,7 @@ final class AvatarShadows {
     }
 
     // Like three's PCF depth pass, use the far surface of a closed mesh so its lit side cannot shadow itself.
-    private static func casterCulling(_ camera: MaterialParameterTypes.FaceCulling) -> MaterialParameterTypes.FaceCulling {
+    fileprivate static func casterCulling(_ camera: MaterialParameterTypes.FaceCulling) -> MaterialParameterTypes.FaceCulling {
         switch camera {
         case .back: .front
         case .front: .back
@@ -271,24 +259,7 @@ final class AvatarShadows {
         if let standardCaster {
             for (entity, i) in standardSlots {
                 guard let material = entity.components[ModelComponent.self]?.materials[i] else { continue }
-                let color: PhysicallyBasedMaterial.BaseColor
-                let blending: PhysicallyBasedMaterial.Blending
-                var caster = standardCaster
-                if let m = material as? UnlitMaterial {
-                    color = m.color; blending = m.blending
-                    caster.opacityThreshold = m.opacityThreshold
-                    caster.faceCulling = Self.casterCulling(m.faceCulling)
-                    caster.textureCoordinateTransform = m.textureCoordinateTransform
-                } else if let m = material as? PhysicallyBasedMaterial {
-                    color = m.baseColor; blending = m.blending
-                    caster.opacityThreshold = m.opacityThreshold
-                    caster.faceCulling = Self.casterCulling(m.faceCulling)
-                    caster.textureCoordinateTransform = m.textureCoordinateTransform
-                } else { continue }
-                var threshold = caster.opacityThreshold ?? 0
-                if case .transparent = blending, threshold == 0 { threshold = 0.5 }
-                caster.custom.value = [threshold, Float(color.tint.alphaComponent), 0, 0]
-                caster.baseColor = .init(color)
+                guard let caster = standardDepthMaterial(material, template: standardCaster, shadow: true) else { continue }
                 originals.append((entity, i, material))
                 entity.components[ModelComponent.self]?.materials[i] = caster
             }
@@ -317,5 +288,41 @@ extension RealityRenderer {
         cameraSettings.colorBackground = .color(CGColor(gray: 0, alpha: 0))
         try updateAndRender(deltaTime: 0, cameraOutput: .init(.singleProjection(colorTexture: texture)),
                             onComplete: onComplete, actionsAfterRender: actionsAfterRender)
+    }
+}
+
+@MainActor
+func standardDepthMaterial(_ material: any Material, template: CustomMaterial, shadow: Bool) -> CustomMaterial? {
+    let color: PhysicallyBasedMaterial.BaseColor
+    let blending: PhysicallyBasedMaterial.Blending
+    var caster = template
+    if let m = material as? UnlitMaterial {
+        color = m.color; blending = m.blending
+        caster.opacityThreshold = m.opacityThreshold
+        caster.faceCulling = m.faceCulling
+        caster.textureCoordinateTransform = m.textureCoordinateTransform
+    } else if let m = material as? PhysicallyBasedMaterial {
+        color = m.baseColor; blending = m.blending
+        caster.opacityThreshold = m.opacityThreshold
+        caster.faceCulling = m.faceCulling
+        caster.textureCoordinateTransform = m.textureCoordinateTransform
+    } else { return nil }
+    if shadow { caster.faceCulling = AvatarShadows.casterCulling(caster.faceCulling) }
+    var threshold = caster.opacityThreshold ?? 0
+    if shadow, case .transparent = blending, threshold == 0 { threshold = 0.5 }
+    caster.custom.value = [threshold, Float(color.tint.alphaComponent), 0, 0]
+    caster.baseColor = .init(color)
+    return caster
+}
+
+extension MTLCommandBuffer {
+    @MainActor func complete() async throws {
+        try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
+            addCompletedHandler { finished in
+                if let error = finished.error { continuation.resume(throwing: error) }
+                else { continuation.resume() }
+            }
+            commit()
+        }
     }
 }
