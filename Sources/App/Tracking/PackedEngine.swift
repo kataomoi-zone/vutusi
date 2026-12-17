@@ -5,10 +5,24 @@ import JavaScriptCore
 final class PackedEngine {
     struct Layout: Decodable {
         struct Offsets: Decodable {
-            let bones: [String: Int]
+            let bones, blendshapes: [String: Int]
             let expressions, gaze, detectedHead: Int
         }
         struct Target: Decodable { let type, name: String }
+        struct Capabilities: Decodable {
+            let perfectSync: Int
+            let presetBlink, presetMouth, smilingBlink: Bool
+
+            func summary(gaze: String?) -> String {
+                var parts = ["Perfect Sync \(perfectSync)"]
+                if presetBlink { parts.append("preset blink") }
+                if presetMouth { parts.append("preset mouth") }
+                if smilingBlink { parts.append("smiling blink") }
+                parts.append(gaze.map { "\($0) gaze" } ?? "no gaze")
+                return parts.joined(separator: " · ")
+            }
+        }
+        let capabilities: Capabilities
         let size: Int
         let offsets: Offsets
         let targets: [Target]
@@ -24,6 +38,10 @@ final class PackedEngine {
     private let context: JSContext
     private let observeFunction, drawFunction: JSValue
     private(set) var slots: [Float]
+
+    var filteredBlendshapes: [String: Float] {
+        layout.offsets.blendshapes.compactMapValues { slots[$0].isFinite ? slots[$0] : nil }
+    }
 
     init(script: URL, config: [String: Any]) throws {
         guard let js = JSContext() else { throw Failure("Cannot create JavaScript context") }

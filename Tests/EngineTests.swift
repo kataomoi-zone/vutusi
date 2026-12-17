@@ -80,3 +80,11 @@ let engineScript = root.appendingPathComponent("web/engine.js")
     let restarted = clock.hostTime(frame(2, 1, post: 170), received: 1001)
     #expect(restarted == 932)
 }
+
+@Test func cameraHUDUpdatesOnlyWhileVisibleAtTenHertz() {
+    var clock = CameraHUDClock()
+    let sends = [(100, false), (100, true), (199, true), (200, true), (300, false)].map { time, visible in
+        clock.shouldSend(at: Double(time), visible: visible)
+    }
+    #expect(sends == [false, true, false, true, false])
+}

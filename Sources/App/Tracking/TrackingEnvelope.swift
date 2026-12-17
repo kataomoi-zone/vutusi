@@ -34,3 +34,13 @@ struct DrawClock {
         return min(0.1, max(0.000001, last.map { (now - $0) / 1000 } ?? initial))
     }
 }
+
+struct CameraHUDClock {
+    private var nextUpdate = -Double.infinity
+
+    mutating func shouldSend(at now: Double, visible: Bool) -> Bool {
+        guard visible, now >= nextUpdate else { return false }
+        nextUpdate = now + 100
+        return true
+    }
+}

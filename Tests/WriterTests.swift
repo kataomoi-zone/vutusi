@@ -92,6 +92,9 @@ private func modelData(v1: Bool) throws -> Data {
     try engine.draw(now: 20, dt: 1 / 30, settings: settings.json())
     writer.apply()
     model.update(deltaTime: 1 / 30)
+    let scores = engine.filteredBlendshapes
+    #expect(Set(scores.keys) == ["jawOpen", "browInnerUp"])
+    #expect(abs((scores["jawOpen"] ?? 0) - 0.72) < 1e-5)
     let basis = simd_quatf(angle: v1 ? .pi : 0, axis: [0, 1, 0])
     let curl = basis * simd_quatf(angle: .pi / 4, axis: [0, 0, 1]) * basis.inverse
     let knuckleLocal = knuckleParentRest.inverse * curl * knuckleParentRest
@@ -113,7 +116,21 @@ private func modelData(v1: Bool) throws -> Data {
     try engine.draw(now: 1054, dt: 0.033)
     writer.apply()
     model.update(deltaTime: 0.033)
+    #expect(engine.filteredBlendshapes.isEmpty)
     #expect(abs(model.expression(for: .preset(.aa)) - 0.4) < 1e-5)
+}
+
+@MainActor @Test(arguments: [false, true]) func modelCapabilitySummary(v1: Bool) async throws {
+    let model = try await VRMEntityLoader(withData: modelData(v1: v1)).loadEntity()
+    let writer = try AvatarWriter(model: model, script: engineScript)
+    #expect(writer.capabilitySummary == (v1
+        ? "Perfect Sync 1 · preset mouth · expression gaze"
+        : "Perfect Sync 1 · preset blink · preset mouth · bone gaze"))
+}
+
+@Test func capabilitySummaryWithoutGaze() {
+    let caps = PackedEngine.Layout.Capabilities(perfectSync: 26, presetBlink: false, presetMouth: false, smilingBlink: true)
+    #expect(caps.summary(gaze: nil) == "Perfect Sync 26 · smiling blink · no gaze")
 }
 
 @MainActor @Test func materialOnlyBlinkFallsBackToMorphBlink() async throws {

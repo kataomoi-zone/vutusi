@@ -74,6 +74,9 @@ struct SettingsView: View {
                     if avatar.models.isEmpty { Text("None").tag("") }
                     ForEach(avatar.models, id: \.self) { Text($0).tag($0) }
                 }
+                if avatar.status == avatar.modelName, let summary = avatar.capabilitySummary {
+                    Text(summary).font(.caption).foregroundStyle(.secondary)
+                }
                 HStack {
                     Spacer()
                     Button("Remove") { avatar.removeModel(avatar.modelName) }

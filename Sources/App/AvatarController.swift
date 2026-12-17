@@ -23,6 +23,7 @@ final class AvatarController {
     var cameraAccessDenied: Bool { cameraAccess == .denied || cameraAccess == .restricted }
 
     private var pageError: String?
+    private(set) var capabilitySummary: String?
     private var engineError: String?
     var trackingError: String? { engineError ?? pageError }
 
@@ -208,12 +209,16 @@ final class AvatarController {
             status = "renderer failed: \(error.localizedDescription)"
             return
         }
-        renderer?.onEngineError = { [weak self] in self?.engineError = $0 }
+        renderer?.onEngineState = { [weak self] error, summary in
+            self?.engineError = error
+            self?.capabilitySummary = summary
+        }
         tracker = WebTracker { [renderer, weak self] envelope, received in
             renderer?.observe(envelope, received: received)
             // Checked first: assigning on every result would redraw the menu 25 times a second.
             if self?.pageError != nil { self?.pageError = nil }
         }
+        renderer?.onTrackingDraw = { [weak tracker] engine, now in tracker?.updateHUD(engine, at: now) }
         tracker?.cameraName = cameraName
         tracker?.onDelegate = { [renderer] in renderer?.trackingDelegate = $0 }
         tracker?.onHide = { [weak self] in self?.showsCameraView = false }

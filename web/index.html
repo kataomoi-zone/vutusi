@@ -10,13 +10,15 @@
     object-fit: contain; transform: scaleX(-1);
   }
   #hud {
-    position: absolute; left: 8px; bottom: 8px; margin: 0;
+    position: absolute; left: 8px; right: 8px; bottom: 8px; max-height: 55vh; overflow: auto;
     font: 12px/1.4 ui-monospace, monospace; color: #fff; background: rgb(0 0 0 / 0.6);
     padding: 4px 8px; border-radius: 4px; white-space: pre;
   }
-  #hud:empty { display: none; }
+  #hud:has(#arms:empty + #blendshapes:empty) { display: none; }
+  #arms { margin: 0; font: inherit; }
+  #blendshapes { display: grid; grid-template-columns: repeat(auto-fit, minmax(25ch, 1fr)); }
 </style>
 <video id="video" playsinline muted></video>
 <canvas id="overlay"></canvas>
-<pre id="hud"></pre>
+<div id="hud"><pre id="arms"></pre><div id="blendshapes"></div></div>
 <script type="module" src="main.js"></script>
