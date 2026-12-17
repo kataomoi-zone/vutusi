@@ -96,6 +96,12 @@ struct SettingsView: View {
                         Text("\(avatar.cameraName) (not connected)").tag(avatar.cameraName)
                     }
                 }
+                VStack(alignment: .leading) {
+                    Toggle("iPhone (iFacialMocap)", isOn: $avatar.phone.enabled)
+                    TextField("Phone IP address", text: $avatar.phone.address, prompt: Text("192.168.1.10"))
+                    Text(avatar.renderer?.phone.status ?? "Unavailable")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
                 LabeledContent("Smoothing") {
                     HStack {
                         Slider(value: $avatar.smoothing, in: 0...1)

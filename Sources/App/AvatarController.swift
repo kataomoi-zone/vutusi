@@ -54,6 +54,13 @@ final class AvatarController {
         }
     }
 
+    var phone = PhoneSettings.load(.standard) {
+        didSet {
+            phone.save(.standard)
+            renderer?.phoneSettings = phone
+        }
+    }
+
     var smoothing = UserDefaults.standard.object(forKey: "smoothing") as? Float ?? TrackingSettings.defaultSmoothing {
         didSet {
             UserDefaults.standard.set(smoothing, forKey: "smoothing")
@@ -127,6 +134,7 @@ final class AvatarController {
     static let defaultBackgroundColor: [Float] = [0.2, 0.6, 0.4]
 
     func resetSettings() {
+        phone = PhoneSettings()
         cameraName = ""
         smoothing = TrackingSettings.defaultSmoothing
         trackedParts = Set(TrackingPart.allCases)
@@ -218,6 +226,7 @@ final class AvatarController {
             self?.pageError = message.split(separator: "\n").first.map(String.init) ?? message
             self?.refreshCameraAccess()
         }
+        renderer?.phoneSettings = phone
         refreshCameraAccess()
         renderer?.settings.smoothing = smoothing
         renderer?.settings.trackedParts = trackedParts

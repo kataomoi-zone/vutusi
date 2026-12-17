@@ -159,6 +159,20 @@ final class AvatarRenderer {
         do { try writer?.engine.recenter() } catch { stopTracking(error) }
     }
 
+    let phone = PhoneReceiver()
+
+    var phoneSettings = PhoneSettings() {
+        didSet { if timer != nil && oldValue != phoneSettings { startPhone() } }
+    }
+
+    private func startPhone() {
+        phone.configure(phoneSettings) { [weak self] text, time in
+            // The socket can report incoming packets before a model provides an engine.
+            do { return try self?.writer?.engine.observePhone(text, timestamp: time) ?? true }
+            catch { self?.stopTracking(error); return false }
+        }
+    }
+
     func observe(_ envelope: TrackingEnvelope, received: Double) {
         let latency = envelope.latency
         do { try writer?.engine.observe(epoch: envelope.epoch, seq: envelope.seq, frame: envelope.frame, timestamp: captureClock.hostTime(envelope, received: received)) }
@@ -169,7 +183,8 @@ final class AvatarRenderer {
 
     /// The settings that change how tracking moves the avatar, for the log.
     private var settingsSummary: String {
-        return "delegate \(trackingDelegate) " + String(format: "smoothing %.2f", settings.smoothing)
+        return String(format: "phone %.1f packets/s ", phone.rate)
+            + "delegate \(trackingDelegate) " + String(format: "smoothing %.2f", settings.smoothing)
             + " follow \(settings.trackedParts.map(\.rawValue).sorted().joined(separator: ","))"
             + " cameraFollow \(settings.follow.cameraFollow.rawValue)"
             + String(format: " positionSmoothing %.2f s angleSmoothing %.2f s", settings.follow.positionSmoothing, settings.follow.angleSmoothing)
@@ -180,7 +195,8 @@ final class AvatarRenderer {
         guard running != (timer != nil) else { return }
         timer?.invalidate()
         timer = nil
-        guard running else { return }
+        guard running else { phone.stop(); return }
+        startPhone()
         // Not the idle time since the last run, which would count into the first rate logged.
         stats = TrackingStats()
         let interval = 1.0 / Double(CameraIdentifiers.frameRate)

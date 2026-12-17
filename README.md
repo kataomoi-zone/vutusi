@@ -16,6 +16,8 @@ Requires macOS 15 or later. The face, body and hand tracking runs [animovi](http
 
 Settings… in the menu bar opens a live preview with the tracking, framing, light and background settings. Drag in the preview to orbit the avatar, or scroll to move the camera closer or farther away. The camera follows your position by default, and Recenter in Settings or the menu bar makes your current position the new center.
 
+For iPhone face tracking, open iFacialMocap on the same local network, enter the phone’s IP address under Settings… → Tracking, and turn on **iPhone (iFacialMocap)**. The webcam still drives the body, hands, and camera follow. If the phone stops sending, the face switches back to the webcam after half a second. The connection handshake follows [VCam](https://github.com/vcamapp/app) ([MIT license](web/LICENSE-VCam.txt)).
+
 ## Troubleshooting
 
 **`Vutusi Camera` is missing from the video app.** Quit and reopen the video app; it lists cameras only when it starts. An update of Vutusi sometimes replaces the camera extension, which needs the same.

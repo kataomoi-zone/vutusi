@@ -53,6 +53,7 @@ function bridge(config: Config) {
   }
   return {
     layout: { size, offsets, bones: config.bones, targets, capabilities, blendshapes: blendshapeNames },
+    observePhone: (text: string, timestamp: number) => engine.observePhone(text, timestamp),
     recenter: () => engine.follower.recenter(),
     observe(epoch: number, seq: number, json: string, timestamp?: number) {
       const frame: TrackingFrame = JSON.parse(json)
@@ -94,3 +95,4 @@ export const observe = (epoch: number, seq: number, frameJSON: string, timestamp
   host.observe(epoch, seq, frameJSON, timestamp)
 export const draw = (now: number, dt: number, settingsJSON?: string) => host.draw(now, dt, settingsJSON)
 export const recenter = () => host.recenter()
+export const observePhone = (text: string, hostTimestampMs: number) => host.observePhone(text, hostTimestampMs)
