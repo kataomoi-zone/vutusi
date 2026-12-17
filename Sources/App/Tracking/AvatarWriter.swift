@@ -113,11 +113,18 @@ final class AvatarWriter {
         model.pose?.setLocalRotation(bone.parentInverse * file * bone.rest, ofNode: bone.node)
     }
 
+    private func quaternion(_ i: Int) -> simd_quatf? {
+        let slots = engine.slots
+        return slots[i].isFinite ? simd_quatf(ix: slots[i], iy: slots[i + 1], iz: slots[i + 2], r: slots[i + 3]) : nil
+    }
+
+    /// The bone's local rotation from the last draw, in the engine's axes rather than the model's.
+    func engineRotation(of bone: HumanoidBone) -> simd_quatf? {
+        engine.layout.offsets.bones[bone.rawValue].flatMap(quaternion)
+    }
+
     func apply() {
         let slots = engine.slots, offsets = engine.layout.offsets
-        func quaternion(_ i: Int) -> simd_quatf? {
-            slots[i].isFinite ? simd_quatf(ix: slots[i], iy: slots[i + 1], iz: slots[i + 2], r: slots[i + 3]) : nil
-        }
         for bone in bones { if let q = quaternion(bone.slot) { write(q, to: bone) } }
         detectedHead = quaternion(offsets.detectedHead)
         weights.reset()

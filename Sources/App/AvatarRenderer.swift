@@ -95,6 +95,8 @@ final class AvatarRenderer {
     /// Bumped by every load and unload, so a load that finishes after a later one began
     /// is dropped instead of replacing the newer model.
     private var loadGeneration = 0
+    /// The loaded model's file name and VRM version, for the log.
+    private var modelSummary = "none"
 
     func load(_ url: URL) async throws {
         frameGeneration.withLock { $0 += 1 }
@@ -108,6 +110,8 @@ final class AvatarRenderer {
         ).loadEntity()
         guard generation == loadGeneration else { return }
         install(model)
+        let version = switch model.vrm { case .v0: "VRM 0.x"; case .v1: "VRM 1.0" }
+        modelSummary = "\(url.lastPathComponent) (\(version))"
         logger.info("loaded \(url.lastPathComponent, privacy: .public)")
     }
 
@@ -139,6 +143,7 @@ final class AvatarRenderer {
         resetShadows()
         if let model { renderer.entities.remove(model) }
         model = nil
+        modelSummary = "none"
         writer = nil
         onEngineState?(nil, nil)
     }
@@ -183,7 +188,7 @@ final class AvatarRenderer {
 
     /// The settings that change how tracking moves the avatar, for the log.
     private var settingsSummary: String {
-        return String(format: "phone %.1f packets/s ", phone.rate)
+        return "model \(modelSummary) " + String(format: "phone %.1f packets/s ", phone.rate)
             + "delegate \(trackingDelegate) " + String(format: "smoothing %.2f", settings.smoothing)
             + " follow \(settings.trackedParts.map(\.rawValue).sorted().joined(separator: ","))"
             + " cameraFollow \(settings.follow.cameraFollow.rawValue)"
@@ -271,6 +276,8 @@ final class AvatarRenderer {
                 settingsDirty = false
                 camera.transform = writer.cameraTransform
                 writer.apply()
+                stats.recordPose(
+                    face: writer.detectedHead, head: writer.engineRotation(of: .head), spine: writer.engineRotation(of: .spine))
             } catch { stopTracking(error) }
         }
         onTrackingDraw?(writer?.engine, now)
@@ -366,16 +373,19 @@ final class AvatarRenderer {
     }
 }
 
-/// Tracking rate, detection rates, latency and the tracking settings, logged every few seconds.
+/// Tracking rate, detection rates, latency, head and spine angles and the tracking
+/// settings, logged every few seconds.
 /// Latency is measured in two parts on their own clocks and added up: the page's
 /// (camera frame to result) and the app's (result received to the frame showing it
 /// handed to the sink). Results replaced before a frame showed them are not counted.
 private struct TrackingStats {
+    private static let interval: Duration = .seconds(5)
     private var start = ContinuousClock.now
     private var results = 0
     private var face = 0, pose = 0, leftHand = 0, rightHand = 0, leftArm = 0, rightArm = 0
     private var blendshapes = 0
     private var totalsMs: [Double] = []
+    private var faces: [Euler] = [], heads: [Euler] = [], spines: [Euler] = []
     mutating func record(_ frame: TrackingEnvelope, settings: String) {
         results += 1
         if frame.hasBlendshapes { blendshapes += 1 }
@@ -388,22 +398,43 @@ private struct TrackingStats {
         flushIfDue(settings: settings)
     }
 
+    /// Per drawn frame: the face as the camera sees it, and the head and spine bones as
+    /// written. A face that is not seen adds nothing to `face`. Only results flush the
+    /// stats, so without them a due window takes no more samples instead of growing.
+    mutating func recordPose(face: simd_quatf?, head: simd_quatf?, spine: simd_quatf?) {
+        guard ContinuousClock.now - start < Self.interval else { return }
+        if let face { faces.append(euler(face)) }
+        if let head { heads.append(euler(head)) }
+        if let spine { spines.append(euler(spine)) }
+    }
+
+    /// Minimum/median/maximum degrees per axis, so a single upside-down frame still shows.
+    private static func spread(_ name: String, _ samples: [Euler]) -> String {
+        guard !samples.isEmpty else { return "\(name) none" }
+        func axis(_ label: String, _ angle: (Euler) -> Float) -> String {
+            let s = samples.map { Int((angle($0) * 180 / .pi).rounded()) }.sorted()
+            return "\(label) \(s[0])/\(s[s.count / 2])/\(s[s.count - 1])"
+        }
+        return "\(name) " + [axis("pitch", \.x), axis("yaw", \.y), axis("roll", \.z)].joined(separator: " ")
+    }
+
     mutating func recordLatency(pageMs: Double, app: Duration) {
         totalsMs.append(pageMs + Double(app.components.seconds) * 1000 + Double(app.components.attoseconds) / 1e15)
     }
 
     private mutating func flushIfDue(settings: String) {
         let elapsed = ContinuousClock.now - start
-        guard elapsed >= .seconds(5) else { return }
+        guard elapsed >= Self.interval else { return }
         let rate = String(format: "%.1f", Double(results) / (elapsed / .seconds(1)))
         let detected = [face, pose, leftHand, rightHand, leftArm, rightArm, blendshapes].map { $0 * 100 / results }
         let sorted = totalsMs.sorted()
         let median = sorted.isEmpty ? 0 : Int(sorted[sorted.count / 2])
         let p95 = sorted.isEmpty ? 0 : Int(sorted[sorted.count * 95 / 100])
+        let pose = [Self.spread("face", faces), Self.spread("head", heads), Self.spread("spine", spines)].joined(separator: ", ")
         logger.info("""
             tracking \(rate, privacy: .public)/s, detected face \(detected[0])% pose \(detected[1])% blendshapes \(detected[6])% \
             hand left \(detected[2])% right \(detected[3])% arm left \(detected[4])% right \(detected[5])%, latency median \(median) ms p95 \(p95) ms; \
-            \(settings, privacy: .public)
+            \(pose, privacy: .public); \(settings, privacy: .public)
             """)
         self = TrackingStats()
     }
