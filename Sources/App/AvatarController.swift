@@ -103,14 +103,10 @@ final class AvatarController {
         }
     }
 
-    var framing = Framing(
-        zoom: UserDefaults.standard.object(forKey: "framingZoom") as? Float ?? 1,
-        offset: UserDefaults.standard.float(forKey: "framingOffset")
-    ) {
+    var framing = CameraFraming.load(.standard) {
         didSet {
-            UserDefaults.standard.set(framing.offset, forKey: "framingOffset")
-            UserDefaults.standard.set(framing.zoom, forKey: "framingZoom")
-            renderer?.framing = framing
+            framing.save(.standard)
+            renderer?.settings.framing = framing
         }
     }
 
@@ -140,7 +136,7 @@ final class AvatarController {
         smoothing = TrackingSettings.defaultSmoothing
         trackedParts = Set(TrackingPart.allCases)
         headFront = simd_quatf.identity
-        framing = Framing()
+        framing = CameraFraming()
         light = Light()
         removeBackgroundImage()
         backgroundColor = Self.defaultBackgroundColor
@@ -230,7 +226,10 @@ final class AvatarController {
         renderer?.settings.smoothing = smoothing
         renderer?.settings.trackedParts = trackedParts
         renderer?.settings.headFront = headFront
-        renderer?.framing = framing
+        renderer?.settings.framing = framing
+        renderer?.onCameraMetrics = { [weak self] space in
+            if let migrated = CameraFraming.migrate(.standard, convert: space.legacyFraming) { self?.framing = migrated }
+        }
         renderer?.light = light
         applyBackground()
         models = library.names()

@@ -80,6 +80,7 @@ targets:
       - Sources/App/Tracking/TrackingEnvelope.swift
       - Sources/App/Tracking/PackedEngine.swift
       - Sources/App/Tracking/AvatarWriter.swift
+      - Sources/App/Tracking/CameraFraming.swift
       - Sources/App/Tracking/TrackingSettings.swift
       - Sources/App/Tracking/Rotation.swift
       - Sources/Shared/CameraIdentifiers.swift
@@ -92,6 +93,8 @@ targets:
           mkdir -p build
           node scripts/engine-replay.mjs > build/engine-replay.json
         inputFiles:
+          - $(SRCROOT)/scripts/esbuild.sh
+          - $(SRCROOT)/web-src/animovi
           - $(SRCROOT)/scripts/engine-replay.mjs
           - $(SRCROOT)/web/engine.js
           - $(SRCROOT)/Tests/Fixtures/tracking-frames.json
