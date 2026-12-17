@@ -76,6 +76,8 @@ targets:
     platform: macOS
     sources:
       - Tests
+      - Sources/App/CameraFrameFormat.swift
+      - Sources/App/Light.swift
       - Sources/App/EmissiveStrength.swift
       - Sources/App/Tracking/TrackingEnvelope.swift
       - Sources/App/Tracking/PackedEngine.swift

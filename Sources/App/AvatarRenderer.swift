@@ -9,17 +9,6 @@ import os
 
 private let logger = Logger(subsystem: logSubsystem, category: "AvatarRenderer")
 
-/// The light MToon shades the model with.
-struct Light: Equatable {
-    /// Degrees from straight in front of the model: positive comes from the viewer's right.
-    var azimuth: Float = 15
-    /// Degrees above the horizon.
-    var elevation: Float = 25
-    /// sRGB components.
-    var color: [Float] = [1, 1, 1]
-    var intensity: Float = 1
-}
-
 /// Draws the avatar offscreen into IOSurface-backed BGRA pixel buffers, the format the
 /// Camera Extension streams, at a fixed rate while running.
 @MainActor
@@ -178,7 +167,7 @@ final class AvatarRenderer {
     /// A solid background, as sRGB components.
     func setBackground(red: Float, green: Float, blue: Float) {
         backgroundTexture = nil
-        renderer.cameraSettings.colorBackground = .color(Self.background(red: red, green: green, blue: blue))
+        renderer.cameraSettings.colorBackground = .color(CameraFrameFormat.background(red: red, green: green, blue: blue))
     }
 
     /// An image background, scaled to fill the frame and cropped.
@@ -205,8 +194,7 @@ final class AvatarRenderer {
             x: (CGFloat(width) - size.width) / 2, y: (CGFloat(height) - size.height) / 2,
             width: size.width, height: size.height))
 
-        let descriptor = MTLTextureDescriptor.texture2DDescriptor(
-            pixelFormat: .bgra8Unorm, width: width, height: height, mipmapped: false)
+        let descriptor = CameraFrameFormat.descriptor(width: width, height: height)
         guard let texture = device.makeTexture(descriptor: descriptor) else { throw CocoaError(.featureUnsupported) }
         texture.replace(region: MTLRegionMake2D(0, 0, width, height), mipmapLevel: 0, withBytes: bytes, bytesPerRow: width * 4)
         backgroundTexture = texture
@@ -215,17 +203,9 @@ final class AvatarRenderer {
     }
 
     private func shade(_ model: VRMEntity) {
-        // Where the light comes from, in the model's frame: its front, the viewer's right
-        // (the model's left), and up. MToon takes the direction from the surface toward
-        // the light, so the source direction goes in as is.
-        let front = model.frontDirection
-        let up = SIMD3<Float>(0, 1, 0)
-        let right = cross(up, front)
-        let azimuth = light.azimuth * .pi / 180, elevation = light.elevation * .pi / 180
-        let source = front * cos(azimuth) * cos(elevation) + right * sin(azimuth) * cos(elevation) + up * sin(elevation)
-        model.setMToonLightDirection(normalize(source))
-        let c = light.color
-        model.setMToonLightColor(SIMD3<Float>(c[0], c[1], c[2]) * light.intensity)
+        model.setMToonLightDirection(light.direction(front: model.frontDirection))
+        model.setMToonLightColor(light.directColor)
+        model.setMToonAmbientColor(light.ambientColor)
     }
 
     private func renderFrame(deltaTime: TimeInterval) {
@@ -234,8 +214,7 @@ final class AvatarRenderer {
         guard CVPixelBufferPoolCreatePixelBuffer(kCFAllocatorDefault, pool, &pixelBuffer) == kCVReturnSuccess,
               let pixelBuffer,
               let surface = CVPixelBufferGetIOSurface(pixelBuffer)?.takeUnretainedValue() else { return }
-        let descriptor = MTLTextureDescriptor.texture2DDescriptor(
-            pixelFormat: .bgra8Unorm, width: width, height: height, mipmapped: false)
+        let descriptor = CameraFrameFormat.descriptor(width: width, height: height)
         descriptor.usage = [.renderTarget, .shaderRead, .shaderWrite]
         descriptor.storageMode = .shared
         guard let texture = device.makeTexture(descriptor: descriptor, iosurface: surface, plane: 0) else { return }
@@ -278,18 +257,6 @@ final class AvatarRenderer {
             frameInFlight = false
             logger.error("render failed: \(error.localizedDescription, privacy: .public)")
         }
-    }
-
-    /// RealityKit writes the background as linear values into the BGRA (non-sRGB) target,
-    /// which video apps read as sRGB, so the color is sRGB-encoded once more to come out as given.
-    private static func background(red: Float, green: Float, blue: Float) -> CGColor {
-        func encode(_ c: Float) -> CGFloat {
-            CGFloat(c <= 0.0031308 ? 12.92 * c : 1.055 * pow(c, 1 / 2.4) - 0.055)
-        }
-        // Tagged Display P3 so RealityKit keeps the numbers (see GLTFOutputColorSpace.sRGB).
-        return CGColor(
-            colorSpace: CGColorSpace(name: CGColorSpace.displayP3)!,
-            components: [encode(red), encode(green), encode(blue), 1])!
     }
 }
 
