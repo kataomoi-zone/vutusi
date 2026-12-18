@@ -50,6 +50,7 @@ final class AvatarRenderer {
             if oldValue.occlusion != light.occlusion { failedOcclusion = nil }
             if light.occlusion == 0 { occlusion = nil }
             if oldValue.castsShadows && !light.castsShadows { resetShadows() }
+            if oldValue.srgbOutput != light.srgbOutput { applyBackgroundColor() }
         }
     }
 
@@ -216,7 +217,17 @@ final class AvatarRenderer {
     /// A solid background, as sRGB components.
     func setBackground(red: Float, green: Float, blue: Float) {
         backgroundTexture = nil
-        renderer.cameraSettings.colorBackground = .color(CameraFrameFormat.background(red: red, green: green, blue: blue))
+        backgroundColor = [red, green, blue]
+        applyBackgroundColor()
+    }
+
+    /// The solid background, kept to encode again when the sRGB setting changes.
+    private var backgroundColor: SIMD3<Float>?
+
+    private func applyBackgroundColor() {
+        guard backgroundTexture == nil, let c = backgroundColor else { return }
+        renderer.cameraSettings.colorBackground = .color(
+            CameraFrameFormat.background(red: c.x, green: c.y, blue: c.z, srgb: light.srgbOutput))
     }
 
     /// An image background, scaled to fill the frame and cropped.
@@ -243,7 +254,8 @@ final class AvatarRenderer {
             x: (CGFloat(width) - size.width) / 2, y: (CGFloat(height) - size.height) / 2,
             width: size.width, height: size.height))
 
-        let descriptor = CameraFrameFormat.descriptor(width: width, height: height)
+        // The sRGB bytes as they are, copied into the frame's unencoded bytes.
+        let descriptor = CameraFrameFormat.descriptor(width: width, height: height, srgb: false)
         guard let texture = device.makeTexture(descriptor: descriptor) else { throw CocoaError(.featureUnsupported) }
         texture.replace(region: MTLRegionMake2D(0, 0, width, height), mipmapLevel: 0, withBytes: bytes, bytesPerRow: width * 4)
         backgroundTexture = texture
@@ -264,10 +276,16 @@ final class AvatarRenderer {
         guard CVPixelBufferPoolCreatePixelBuffer(kCFAllocatorDefault, pool, &pixelBuffer) == kCVReturnSuccess,
               let pixelBuffer,
               let surface = CVPixelBufferGetIOSurface(pixelBuffer)?.takeUnretainedValue() else { return }
-        let descriptor = CameraFrameFormat.descriptor(width: width, height: height)
-        descriptor.usage = [.renderTarget, .shaderRead, .shaderWrite]
+        // Parameter rows are copied asynchronously. Keep one light for the sun and camera passes of this frame.
+        let frameLight = light
+        // The background image is copied into the unencoded bytes; the camera draws through
+        // an sRGB view of them when the frame is encoded.
+        let descriptor = CameraFrameFormat.descriptor(width: width, height: height, srgb: false)
+        descriptor.usage = [.renderTarget, .shaderRead, .shaderWrite, .pixelFormatView]
         descriptor.storageMode = .shared
-        guard let texture = device.makeTexture(descriptor: descriptor, iosurface: surface, plane: 0) else { return }
+        guard let bytes = device.makeTexture(descriptor: descriptor, iosurface: surface, plane: 0),
+              let texture = frameLight.srgbOutput ? bytes.makeTextureView(pixelFormat: .bgra8Unorm_srgb) : bytes
+        else { return }
         let now = TrackingEnvelope.now
         let dt = drawClock.advance(to: now, initial: deltaTime)
         if let writer {
@@ -281,8 +299,6 @@ final class AvatarRenderer {
             } catch { stopTracking(error) }
         }
         onTrackingDraw?(writer?.engine, now)
-        // Parameter rows are copied asynchronously. Keep one light for the sun and camera passes of this frame.
-        let frameLight = light
         if let model, appliedLight != frameLight { shade(model) }
         model?.update(deltaTime: dt)
         frameInFlight = true
@@ -345,7 +361,10 @@ final class AvatarRenderer {
                 var pass: AvatarOcclusion?
                 if let model, frameLight.occlusion > 0, light.occlusion > 0, failedOcclusion != frameLight.occlusion {
                     do {
-                        pass = try occlusion ?? AvatarOcclusion(model: model, queue: commandQueue, library: library(), width: width, height: height)
+                        // One built before the sRGB setting changed has a composite for the other format.
+                        pass = try occlusion.flatMap { $0.pixelFormat == texture.pixelFormat ? $0 : nil }
+                            ?? AvatarOcclusion(model: model, queue: commandQueue, library: library(), width: width, height: height,
+                                pixelFormat: texture.pixelFormat)
                         occlusion = pass
                         try await pass?.drawDepth(renderer)
                     } catch {
@@ -359,7 +378,7 @@ final class AvatarRenderer {
                 }
                 if let backgroundTexture {
                     guard let commands = commandQueue.makeCommandBuffer(), let blit = commands.makeBlitCommandEncoder() else { throw CocoaError(.featureUnsupported) }
-                    blit.copy(from: backgroundTexture, to: texture)
+                    blit.copy(from: backgroundTexture, to: bytes)
                     blit.endEncoding()
                     try await commands.complete()
                     try validate()

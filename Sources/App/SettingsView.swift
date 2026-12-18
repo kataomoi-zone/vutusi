@@ -165,6 +165,10 @@ struct SettingsView: View {
                 Text("Models made with unlit materials ignore the light.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
+                Toggle("sRGB colors", isOn: $avatar.light.srgbOutput)
+                Text("Off makes the avatar darker, with more contrast.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
             }
             Section("Background") {
                 colorPicker("Color", $avatar.backgroundColor, initial: AvatarController.defaultBackgroundColor)

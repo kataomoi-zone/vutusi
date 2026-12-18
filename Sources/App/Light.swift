@@ -18,6 +18,8 @@ struct Light: Equatable {
     var shadows: Float = 0.5
 
     var occlusion: Float = 0
+    /// Encode the frame as sRGB like animovi; off sends RealityKit's values as they are (CameraFrameFormat).
+    var srgbOutput = true
 
     var castsShadows: Bool { shadows > 0 && intensity > 0 }
 
@@ -40,6 +42,7 @@ struct Light: Equatable {
         if let v = defaults.object(forKey: "lightAmbient") as? Float { light.ambient = v }
         if let v = defaults.object(forKey: "lightShadows") as? Float, shadowRange.contains(v) { light.shadows = v }
         if let v = defaults.object(forKey: "ambientOcclusion") as? Float, occlusionRange.contains(v) { light.occlusion = v }
+        if let v = defaults.object(forKey: "srgbOutput") as? Bool { light.srgbOutput = v }
         return light
     }
 
@@ -51,5 +54,6 @@ struct Light: Equatable {
         defaults.set(occlusion, forKey: "ambientOcclusion")
         defaults.set(shadows, forKey: "lightShadows")
         defaults.set(ambient, forKey: "lightAmbient")
+        defaults.set(srgbOutput, forKey: "srgbOutput")
     }
 }

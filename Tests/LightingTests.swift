@@ -9,6 +9,12 @@ import Testing
     #expect(background.components == [0.25, 0.5, 0.75, 1])
 }
 
+@Test func unencodedFrameCarriesTheEncodingInTheBackground() throws {
+    #expect(CameraFrameFormat.descriptor(width: 1280, height: 720, srgb: false).pixelFormat == .bgra8Unorm)
+    let components = try #require(CameraFrameFormat.background(red: 0, green: 0.5, blue: 1, srgb: false).components)
+    #expect(components[0] == 0 && abs(components[1] - 0.7354) < 0.001 && components[2] == 1)
+}
+
 @Test func lightingPreservesExistingPreferences() throws {
     let suite = UUID().uuidString
     let defaults = try #require(UserDefaults(suiteName: suite))
@@ -29,6 +35,7 @@ import Testing
     stored.occlusion = 0.65
     stored.shadows = 0
     stored.ambient = 0.5
+    stored.srgbOutput = false
     stored.save(defaults)
     #expect(Light.load(defaults) == stored)
     Light().save(defaults)

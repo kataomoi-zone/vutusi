@@ -14,8 +14,12 @@ final class AvatarOcclusion {
     }
     private var meshes: [(entity: Entity, slots: [Slot])] = []
 
-    init(model: GLTFEntity, queue: MTLCommandQueue, library: MTLLibrary, width: Int, height: Int) throws {
+    /// The camera target's format, which the composite pipeline is built for.
+    let pixelFormat: MTLPixelFormat
+
+    init(model: GLTFEntity, queue: MTLCommandQueue, library: MTLLibrary, width: Int, height: Int, pixelFormat: MTLPixelFormat) throws {
         self.queue = queue
+        self.pixelFormat = pixelFormat
         func texture(_ usage: MTLTextureUsage) throws -> MTLTexture {
             let d = MTLTextureDescriptor.texture2DDescriptor(
                 pixelFormat: .rgba16Float, width: width, height: height, mipmapped: false)
@@ -32,7 +36,7 @@ final class AvatarOcclusion {
         blend.vertexFunction = library.makeFunction(name: "occlusionTriangle")
         blend.fragmentFunction = library.makeFunction(name: "denoiseComposite")
         let attachment = blend.colorAttachments[0]!
-        attachment.pixelFormat = CameraFrameFormat.descriptor(width: width, height: height).pixelFormat
+        attachment.pixelFormat = pixelFormat
         // Fixed-function blending multiplies linear RGB without shader read-write access to the sRGB target.
         attachment.isBlendingEnabled = true
         attachment.sourceRGBBlendFactor = .zero
