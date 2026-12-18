@@ -157,7 +157,12 @@ struct AvatarCameraSpace {
         self.model = model
         headPosition = head
         hipsPosition = hips
-        unit = simd_distance(head, hips)
+        // animovi's unit is head to hips, which on a big-headed model is a fraction of the
+        // head and puts the farthest framing inside it. The height above the hips caps that,
+        // scaled by its usual ratio to head-to-hips so ordinary proportions keep animovi's unit.
+        // LIMITATION: ears or hair standing well above the head count as height too.
+        let top = max(model.visualBounds(relativeTo: nil).max.y, head.y)
+        unit = max(simd_distance(head, hips), (top - hips.y) / 1.3)
         // animovi faces +Z in both versions; VRMKit keeps the file's front direction.
         basis = model.frontDirection.z < 0 ? simd_quatf(ix: 0, iy: 1, iz: 0, r: 0) : .identity
     }
