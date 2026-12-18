@@ -2,21 +2,22 @@
 <meta charset="utf-8">
 <title>vutusi tracking</title>
 <style>
-  body { margin: 0; background: #000; overflow: hidden; }
-  /* Both fill the window the same way, so the landmarks line up with the image.
+  body { margin: 0; background: #000; overflow: hidden; --hud: 0px; }
+  /* The scores take a column beside the image rather than covering it. */
+  body:has(#arms:not(:empty), #blendshapes:not(:empty)) { --hud: 400px; }
+  /* Both fill the same box the same way, so the landmarks line up with the image.
      Mirrored like a video app's self view. */
   video, canvas {
-    position: absolute; inset: 0; width: 100vw; height: 100vh;
+    position: absolute; top: 0; left: 0; width: calc(100vw - var(--hud)); height: 100vh;
     object-fit: contain; transform: scaleX(-1);
   }
   #hud {
-    position: absolute; left: 8px; right: 8px; bottom: 8px; max-height: 55vh; overflow: auto;
-    font: 12px/1.4 ui-monospace, monospace; color: #fff; background: rgb(0 0 0 / 0.6);
-    padding: 4px 8px; border-radius: 4px; white-space: pre;
+    position: absolute; top: 0; right: 0; bottom: 0; width: var(--hud); box-sizing: border-box; overflow: auto;
+    font: 12px/1.4 ui-monospace, monospace; color: #fff; background: #111; padding: 4px 8px;
   }
   #hud:has(#arms:empty + #blendshapes:empty) { display: none; }
-  #arms { margin: 0; font: inherit; }
-  #blendshapes { display: grid; grid-template-columns: repeat(auto-fit, minmax(25ch, 1fr)); }
+  #arms { margin: 0 0 4px; font: inherit; white-space: pre-wrap; }
+  #blendshapes { display: grid; grid-template-columns: 1fr 1fr; white-space: pre; }
 </style>
 <video id="video" playsinline muted></video>
 <canvas id="overlay"></canvas>
