@@ -108,6 +108,7 @@ struct SettingsView: View {
                         Text(avatar.smoothing, format: .number.precision(.fractionLength(2)))
                             .monospacedDigit()
                             .frame(width: 36, alignment: .trailing)
+                        ResetButton(value: $avatar.smoothing, initial: TrackingSettings.defaultSmoothing)
                     }
                 }
                 Text("Higher is steadier but lags more.")
@@ -121,9 +122,12 @@ struct SettingsView: View {
                     }
                 }
                 LabeledContent("Front") {
-                    Text(avatar.headFront.frontDescription)
-                        .monospacedDigit()
-                        .foregroundStyle(.secondary)
+                    HStack {
+                        Text(avatar.headFront.frontDescription)
+                            .monospacedDigit()
+                            .foregroundStyle(.secondary)
+                        ResetButton(value: $avatar.headFront, initial: .identity)
+                    }
                 }
                 HStack {
                     Spacer()
@@ -135,8 +139,9 @@ struct SettingsView: View {
                     .foregroundStyle(.secondary)
             }
             Section("Framing") {
-                Slider(value: $avatar.framing.offset.y, in: -1.5...0.5, step: 0.05) { Text("Height") }
-                Slider(value: $avatar.framing.distance, in: CameraFraming.distances.lowerBound...6, step: 0.1) { Text("Distance") }
+                slider("Height", $avatar.framing.offset.y, in: -1.5...0.5, step: 0.05, initial: CameraFraming().offset.y)
+                slider("Distance", $avatar.framing.distance, in: CameraFraming.distances.lowerBound...6, step: 0.1,
+                    initial: CameraFraming().distance)
                 Button("Reset view") { avatar.framing = CameraFraming() }
                 Picker("Camera follow", selection: $avatar.follow.cameraFollow) {
                     ForEach(CameraFollowMode.allCases, id: \.self) { Text($0.label).tag($0) }
@@ -149,19 +154,20 @@ struct SettingsView: View {
             }
             .disabled(avatar.capabilitySummary == nil)
             Section("Light") {
-                Slider(value: $avatar.light.azimuth, in: Light.yawRange, step: 5) { Text("Sun yaw") }
-                Slider(value: $avatar.light.elevation, in: Light.pitchRange, step: 5) { Text("Sun pitch") }
-                Slider(value: $avatar.light.intensity, in: Light.intensityRange, step: 0.05) { Text("Light") }
-                Slider(value: $avatar.light.ambient, in: Light.ambientRange, step: 0.05) { Text("Ambient") }
-                Slider(value: $avatar.light.shadows, in: Light.shadowRange, step: 0.05) { Text("Shadows") }
-                Slider(value: $avatar.light.occlusion, in: Light.occlusionRange, step: 0.05) { Text("Ambient occlusion") }
-                ColorPicker("Color", selection: color($avatar.light.color), supportsOpacity: false)
+                let initial = Light()
+                slider("Sun yaw", $avatar.light.azimuth, in: Light.yawRange, step: 5, initial: initial.azimuth)
+                slider("Sun pitch", $avatar.light.elevation, in: Light.pitchRange, step: 5, initial: initial.elevation)
+                slider("Light", $avatar.light.intensity, in: Light.intensityRange, step: 0.05, initial: initial.intensity)
+                slider("Ambient", $avatar.light.ambient, in: Light.ambientRange, step: 0.05, initial: initial.ambient)
+                slider("Shadows", $avatar.light.shadows, in: Light.shadowRange, step: 0.05, initial: initial.shadows)
+                slider("Ambient occlusion", $avatar.light.occlusion, in: Light.occlusionRange, step: 0.05, initial: initial.occlusion)
+                colorPicker("Color", $avatar.light.color, initial: initial.color)
                 Text("Models made with unlit materials ignore the light.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
             Section("Background") {
-                ColorPicker("Color", selection: color($avatar.backgroundColor), supportsOpacity: false)
+                colorPicker("Color", $avatar.backgroundColor, initial: AvatarController.defaultBackgroundColor)
                     .disabled(!avatar.backgroundImagePath.isEmpty)
                 LabeledContent("Image") {
                     HStack {
@@ -211,8 +217,29 @@ struct SettingsView: View {
             HStack {
                 Slider(value: value, in: control.range, step: control.step) { Text(label) }.labelsHidden()
                 Text("\(value.wrappedValue, format: .number.precision(.fractionLength(2))) s").monospacedDigit()
+                ResetButton(value: value, initial: control.initial)
             }
         } label: { Text(label) }
+    }
+
+    private func slider<Value: BinaryFloatingPoint>(
+        _ label: String, _ value: Binding<Value>, in range: ClosedRange<Value>, step: Value.Stride, initial: Value
+    ) -> some View where Value.Stride: BinaryFloatingPoint {
+        LabeledContent(label) {
+            HStack {
+                Slider(value: value, in: range, step: step)
+                ResetButton(value: value, initial: initial)
+            }
+        }
+    }
+
+    private func colorPicker(_ label: String, _ components: Binding<[Float]>, initial: [Float]) -> some View {
+        LabeledContent(label) {
+            HStack {
+                ColorPicker(label, selection: color(components), supportsOpacity: false).labelsHidden()
+                ResetButton(value: components, initial: initial)
+            }
+        }
     }
 
     /// Mirrors the system's login item rather than a setting of its own, read again each
@@ -297,6 +324,19 @@ private struct OrbitInput: NSViewRepresentable {
     func updateNSView(_ view: Surface, context: Context) {
         view.orbit = { framing.orbit(dx: $0, dy: $1, height: $2, mirrored: mirrored) }
         view.dolly = { framing.dolly(by: $0) }
+    }
+}
+
+/// Puts one setting back to its default; disabled while it already is.
+private struct ResetButton<Value: Equatable>: View {
+    @Binding var value: Value
+    let initial: Value
+
+    var body: some View {
+        Button { value = initial } label: { Image(systemName: "arrow.counterclockwise") }
+            .buttonStyle(.borderless)
+            .help("Reset to default")
+            .disabled(value == initial)
     }
 }
 
