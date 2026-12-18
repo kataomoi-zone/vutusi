@@ -179,7 +179,7 @@ func modelData(v1: Bool) throws -> Data {
     oblique.offset.y = -0.2
     try writer.engine.draw(now: 0, dt: 1 / 30, settings: TrackingSettings(framing: oblique).json())
     let obliquePose = writer.cameraTransform
-    let target = head + SIMD3<Float>(0, Float(oblique.offset.y) * simd_distance(head, hips), 0)
+    let target = head + SIMD3<Float>(0, Float(oblique.offset.y) * space.unit, 0)
     #expect(simd_distance(obliquePose.rotation.act([0, 0, -1]), normalize(target - obliquePose.translation)) < 1e-5)
 
     for (zoom, offset): (Float, Float) in [(1, 0), (2, 0.25)] {

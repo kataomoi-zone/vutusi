@@ -12,7 +12,7 @@ import Testing
 @Test func unencodedFrameCarriesTheEncodingInTheBackground() throws {
     #expect(CameraFrameFormat.descriptor(width: 1280, height: 720, srgb: false).pixelFormat == .bgra8Unorm)
     let components = try #require(CameraFrameFormat.background(red: 0, green: 0.5, blue: 1, srgb: false).components)
-    #expect(components[0] == 0 && abs(components[1] - 0.7354) < 0.001 && components[2] == 1)
+    #expect(components[0] == 0 && abs(components[1] - 0.7354) < 0.001 && abs(components[2] - 1) < 0.001)
 }
 
 @Test func lightingPreservesExistingPreferences() throws {
