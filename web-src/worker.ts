@@ -3,6 +3,7 @@ import { detectionFromResult } from './animovi/src/lib/tracking/detection'
 import { trackingFrameFromDetection } from './animovi/src/lib/tracking/tracking-frame'
 import { nextDelegate, type DelegateState } from './delegate'
 import { isUpright } from './face-guard'
+import { reshapeTorso } from './torso'
 
 // WebKit compiles Metal shaders per app: a cold GPU produced no blendshape frame in 40 s.
 // On the same M4 Max, CPU detected its first frame in 0.14 s and sustained 29 fps.
@@ -69,6 +70,7 @@ self.onmessage = async (e: MessageEvent<{ bitmap: ImageBitmap; captureMs: number
     const frame = trackingFrameFromDetection(detection, captureMs)
     // A face half out of view can come back upside down; the avatar holds its last head instead.
     if (frame.face && !isUpright(frame.face.rotation)) frame.face = null
+    if (frame.body?.torso) frame.body.torso = reshapeTorso(frame.body.torso)
     const { face, pose, leftHand, rightHand, blendshapes } = detection
     self.postMessage({ type: 'result', epoch, seq: ++seq, captureMs, frame,
       hasBlendshapes: blendshapes.length > 0,
