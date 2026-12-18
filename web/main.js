@@ -25,12 +25,9 @@ worker.onmessage = (e) => {
     post(msg)
   } else if (msg.type === 'result') {
     if (msg.epoch !== generation || !running) return
-    const { landmarks, epoch, seq, captureMs, hasBlendshapes } = msg
-    const f = msg.frame
-    const detected = { face: !!f.face, body: !!f.body, leftHand: !!f.leftHand, rightHand: !!f.rightHand,
-      leftArm: !!f.body?.leftArm, rightArm: !!f.body?.rightArm }
-    post({ type: 'result', envelope: { epoch, seq, captureMs, hasBlendshapes, detected, frame: JSON.stringify(f), postMs: performance.now() } })
-    if (overlay && landmarks) draw(landmarks, msg.frame)
+    const { landmarks, epoch, seq, captureMs, hasBlendshapes, detected } = msg
+    post({ type: 'result', envelope: { epoch, seq, captureMs, hasBlendshapes, detected, frame: JSON.stringify(msg.frame), postMs: performance.now() } })
+    if (overlay && landmarks) draw(landmarks, detected)
   } else {
     if (msg.fatal) workerReady = false
     post(msg)
@@ -58,7 +55,7 @@ function clearOverlay() {
   blendshapes.textContent = ''
 }
 
-function draw(landmarks, result) {
+function draw(landmarks, detected) {
   const w = video.videoWidth
   const h = video.videoHeight
   if (canvas.width !== w) canvas.width = w
@@ -100,8 +97,8 @@ function draw(landmarks, result) {
   }
   const on = (v) => (v ? 'on ' : 'off')
   arms.textContent = [
-    `left  arm ${on(result.body?.leftArm)} hand ${on(result.leftHand)} ${wrist(15)}`,
-    `right arm ${on(result.body?.rightArm)} hand ${on(result.rightHand)} ${wrist(16)}`,
+    `left  arm ${on(detected.leftArm)} hand ${on(detected.leftHand)} ${wrist(15)}`,
+    `right arm ${on(detected.rightArm)} hand ${on(detected.rightHand)} ${wrist(16)}`,
   ].join('\n')
 }
 

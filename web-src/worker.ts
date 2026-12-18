@@ -2,6 +2,7 @@ import { FilesetResolver, HolisticLandmarker } from './vendor/vision_bundle.mjs'
 import { detectionFromResult } from './animovi/src/lib/tracking/detection'
 import { trackingFrameFromDetection } from './animovi/src/lib/tracking/tracking-frame'
 import { nextDelegate, type DelegateState } from './delegate'
+import { ArmRelease } from './arms'
 import { Eyelids } from './eyelids'
 import { isUpright } from './face-guard'
 import { reshapeTorso } from './torso'
@@ -46,6 +47,7 @@ init().catch(initFailed)
 
 let seq = 0
 const eyelids = new Eyelids()
+const arms = new ArmRelease()
 
 self.onmessage = async (e: MessageEvent<{ bitmap: ImageBitmap; captureMs: number; epoch: number; overlay: boolean }>) => {
   const { bitmap, captureMs, epoch, overlay } = e.data
@@ -74,8 +76,11 @@ self.onmessage = async (e: MessageEvent<{ bitmap: ImageBitmap; captureMs: number
     if (frame.face && !isUpright(frame.face.rotation)) frame.face = null
     if (frame.face) eyelids.apply(frame.face.blendshapes)
     if (frame.body?.torso) frame.body.torso = reshapeTorso(frame.body.torso)
+    const detected = { face: !!frame.face, body: !!frame.body, leftHand: !!frame.leftHand, rightHand: !!frame.rightHand,
+      leftArm: !!frame.body?.leftArm, rightArm: !!frame.body?.rightArm }
+    arms.apply(frame)
     const { face, pose, leftHand, rightHand, blendshapes } = detection
-    self.postMessage({ type: 'result', epoch, seq: ++seq, captureMs, frame,
+    self.postMessage({ type: 'result', epoch, seq: ++seq, captureMs, frame, detected,
       hasBlendshapes: blendshapes.length > 0,
       landmarks: overlay ? { face, pose, leftHand, rightHand } : undefined })
   } catch (err) {

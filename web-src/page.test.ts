@@ -26,6 +26,7 @@ test('a restarted page advances the native epoch and only forwards the current c
   await window.vutusi.start(42)
   const respond = (i: number, seq: number) => worker.onmessage({data: {
     ...requests[i], type: 'result', seq, hasBlendshapes: true, frame: { face: {}, body: null },
+    detected: { face: true, body: false },
   }})
   try {
     now = 122
@@ -53,7 +54,7 @@ test('the visible HUD keeps filtered scores alongside the arms and clears them o
   try {
     page.setBlendshapes({ jawOpen: 0, browInnerUp: 0.675 })
     worker.onmessage({data: {
-      ...requests.at(-1), type: 'result', seq: 1, frame: { leftHand: {} },
+      ...requests.at(-1), type: 'result', seq: 1, frame: { leftHand: {} }, detected: { leftHand: true },
       landmarks: { face: [], pose: [], leftHand: [], rightHand: [] },
     }})
     assert.match(arms.textContent, /left  arm off hand on/)
