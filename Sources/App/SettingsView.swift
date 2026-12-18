@@ -139,8 +139,8 @@ struct SettingsView: View {
                     .foregroundStyle(.secondary)
             }
             Section("Framing") {
-                slider("Height", $avatar.framing.offset.y, in: -1.5...0.5, step: 0.05, initial: CameraFraming().offset.y)
-                slider("Distance", $avatar.framing.distance, in: CameraFraming.distances.lowerBound...6, step: 0.1,
+                slider("Height", $avatar.framing.offset.y, in: -1.5...0.5, initial: CameraFraming().offset.y)
+                slider("Distance", $avatar.framing.distance, in: CameraFraming.distances.lowerBound...6,
                     initial: CameraFraming().distance)
                 Button("Reset view") { avatar.framing = CameraFraming() }
                 Picker("Camera follow", selection: $avatar.follow.cameraFollow) {
@@ -155,12 +155,12 @@ struct SettingsView: View {
             .disabled(avatar.capabilitySummary == nil)
             Section("Light") {
                 let initial = Light()
-                slider("Sun yaw", $avatar.light.azimuth, in: Light.yawRange, step: 5, initial: initial.azimuth)
-                slider("Sun pitch", $avatar.light.elevation, in: Light.pitchRange, step: 5, initial: initial.elevation)
-                slider("Light", $avatar.light.intensity, in: Light.intensityRange, step: 0.05, initial: initial.intensity)
-                slider("Ambient", $avatar.light.ambient, in: Light.ambientRange, step: 0.05, initial: initial.ambient)
-                slider("Shadows", $avatar.light.shadows, in: Light.shadowRange, step: 0.05, initial: initial.shadows)
-                slider("Ambient occlusion", $avatar.light.occlusion, in: Light.occlusionRange, step: 0.05, initial: initial.occlusion)
+                slider("Sun yaw", $avatar.light.azimuth, in: Light.yawRange, initial: initial.azimuth)
+                slider("Sun pitch", $avatar.light.elevation, in: Light.pitchRange, initial: initial.elevation)
+                slider("Light", $avatar.light.intensity, in: Light.intensityRange, initial: initial.intensity)
+                slider("Ambient", $avatar.light.ambient, in: Light.ambientRange, initial: initial.ambient)
+                slider("Shadows", $avatar.light.shadows, in: Light.shadowRange, initial: initial.shadows)
+                slider("Ambient occlusion", $avatar.light.occlusion, in: Light.occlusionRange, initial: initial.occlusion)
                 colorPicker("Color", $avatar.light.color, initial: initial.color)
                 Text("Models made with unlit materials ignore the light.")
                     .font(.caption)
@@ -219,7 +219,7 @@ struct SettingsView: View {
     private func smoothingSlider(_ label: String, value: Binding<Double>, control: CameraFollowSettings.Control) -> some View {
         LabeledContent {
             HStack {
-                Slider(value: value, in: control.range, step: control.step) { Text(label) }.labelsHidden()
+                Slider(value: value, in: control.range) { Text(label) }.labelsHidden()
                 Text("\(value.wrappedValue, format: .number.precision(.fractionLength(2))) s").monospacedDigit()
                 ResetButton(value: value, initial: control.initial)
             }
@@ -227,11 +227,11 @@ struct SettingsView: View {
     }
 
     private func slider<Value: BinaryFloatingPoint>(
-        _ label: String, _ value: Binding<Value>, in range: ClosedRange<Value>, step: Value.Stride, initial: Value
+        _ label: String, _ value: Binding<Value>, in range: ClosedRange<Value>, initial: Value
     ) -> some View where Value.Stride: BinaryFloatingPoint {
         LabeledContent(label) {
             HStack {
-                Slider(value: value, in: range, step: step)
+                Slider(value: value, in: range)
                 ResetButton(value: value, initial: initial)
             }
         }
