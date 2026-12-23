@@ -5,11 +5,17 @@ on:
   push:
     branches: [main]
 
+concurrency:
+  group: test-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 permissions: {}
 
 jobs:
   web:
+    name: web
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     permissions:
       contents: read
     steps:
@@ -31,7 +37,9 @@ jobs:
         run: scripts/test-web.sh
 
   sync:
+    name: sync
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     permissions:
       contents: read
     steps:
@@ -50,7 +58,9 @@ jobs:
           test -z "$(git ls-files --others --exclude-standard)"
 
   swift:
+    name: swift
     runs-on: xcode-27
+    timeout-minutes: 45
     permissions:
       contents: read
     steps:
