@@ -78,6 +78,7 @@ jobs:
         run: |
           brew install xcodegen esbuild
           scripts/build-web.sh
+          scripts/fetch-sparkle.sh
 
       - name: Test Swift logic
         run: |

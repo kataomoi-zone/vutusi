@@ -6,6 +6,7 @@ struct SettingsView: View {
     @Bindable var avatar: AvatarController
     let runtime: RuntimeState
     let installer: ExtensionInstaller
+    @Bindable var updater: Updater
     @State private var cameras: [String] = []
     /// Mirrors only the preview, like a video app's self view; video apps get the frame as is.
     @AppStorage("mirrorPreview") private var mirrorPreview = false
@@ -204,6 +205,13 @@ struct SettingsView: View {
             Section {
                 Toggle("Open at Login", isOn: openAtLogin)
             }
+            Section("Updates") {
+                LabeledContent("Vutusi \(appVersion)") {
+                    Button("Check Now") { updater.checkForUpdates() }
+                }
+                Toggle("Check for updates automatically", isOn: $updater.checksAutomatically)
+            }
+            .disabled(!updater.isEnabled)
             HStack {
                 Button("Save Logs…") { saveLogs() }
                 Spacer()

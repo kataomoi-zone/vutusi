@@ -8,12 +8,13 @@
 # Automatic signing cannot be used: it signs with a cloud-managed Developer ID
 # certificate, which only the Account Holder may use, not an API key.
 #
-# CFBundleVersion is the time of the last commit to the Camera Extension's files or to
-# project.yml, which holds its build settings, so an update replaces the installed
+# The Camera Extension's CFBundleVersion is the time of the last commit to its files or
+# to project.yml, which holds its build settings, so an update replaces the installed
 # extension only when it changed: open video apps lose the camera after a replacement
 # until they restart.
-# The app's CFBundleShortVersionString is $VERSION when set (CI passes the release
-# tag), else project.yml's MARKETING_VERSION; the extension's is fixed in its Info.plist.
+# The app's version and CFBundleVersion are $VERSION when set (CI passes the release
+# tag), else project.yml's MARKETING_VERSION. Sparkle compares the CFBundleVersion. The
+# extension's version is fixed in its Info.plist.
 
 set -euo pipefail
 
@@ -23,6 +24,7 @@ cd "$REPO_ROOT"
 source scripts/lib.sh
 
 scripts/build-web.sh
+scripts/fetch-sparkle.sh
 xcodegen_generate
 
 out=build/release

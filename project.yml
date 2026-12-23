@@ -11,8 +11,9 @@ settings:
     ENABLE_HARDENED_RUNTIME: YES
     MTL_HEADER_SEARCH_PATHS: "$(SRCROOT)/Vendor/VRMKit"
     SWIFT_VERSION: "6.0"
-    # The app's version in a build given none; scripts/dev.sh passes "dev" and CI the
-    # release tag (scripts/release.sh). The Camera Extension's is fixed in its Info.plist.
+    # The app's version and its CFBundleVersion, which Sparkle compares, in a build given
+    # none: scripts/dev.sh passes "dev" unless given $VERSION, and CI the release tag
+    # (scripts/release.sh). CURRENT_PROJECT_VERSION is the Camera Extension's alone.
     MARKETING_VERSION: "0.0.0"
     CURRENT_PROJECT_VERSION: "1"
   configs:
@@ -49,6 +50,9 @@ targets:
           PROVISIONING_PROFILE_SPECIFIER: vutusi Developer ID
     dependencies:
       - target: VutusiCameraExtension
+      # Fetched by scripts/fetch-sparkle.sh.
+      - framework: .sparkle/Sparkle.xcframework
+        embed: true
       - package: VRMKit
         product: VRMRealityKit
   VutusiCameraExtension:

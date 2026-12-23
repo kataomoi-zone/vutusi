@@ -23,6 +23,7 @@ struct VutusiApp: App {
     @State private var installer = ExtensionInstaller()
     @State private var runtime: RuntimeState
     @State private var avatar: AvatarController
+    @State private var updater = Updater()
 
     init() {
         logger.info("\(systemSummary, privacy: .public)")
@@ -43,10 +44,10 @@ struct VutusiApp: App {
 
     var body: some Scene {
         MenuBarExtra("Vutusi", systemImage: runtime.isActive ? "video.fill" : "video") {
-            MenuContent(runtime: runtime, avatar: avatar, installer: installer)
+            MenuContent(runtime: runtime, avatar: avatar, installer: installer, updater: updater)
         }
         Settings {
-            SettingsView(avatar: avatar, runtime: runtime, installer: installer)
+            SettingsView(avatar: avatar, runtime: runtime, installer: installer, updater: updater)
         }
     }
 }
@@ -55,6 +56,7 @@ private struct MenuContent: View {
     let runtime: RuntimeState
     @Bindable var avatar: AvatarController
     let installer: ExtensionInstaller
+    let updater: Updater
     @Environment(\.openSettings) private var openSettings
 
     var body: some View {
@@ -74,6 +76,10 @@ private struct MenuContent: View {
             Divider()
         } else if let error = avatar.trackingError {
             Label("Tracking: \(error)", systemImage: "exclamationmark.triangle")
+            Divider()
+        }
+        if let version = updater.available {
+            Button("Update to Vutusi \(version)…") { updater.checkForUpdates() }
             Divider()
         }
         Text("Vutusi \(appVersion)")

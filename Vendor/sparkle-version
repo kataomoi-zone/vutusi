@@ -1,0 +1,6 @@
+# Sparkle release fetched by scripts/fetch-sparkle.sh into .sparkle/.
+#
+# The checksum is the one Sparkle's own Package.swift declares for this tag; take the new
+# value from there when bumping.
+version=2.9.5
+sha256=34b9b2071f3de0012eca3faa3a9290bb94e62131e9a74f6dc91514a000097a6c

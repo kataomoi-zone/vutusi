@@ -2,7 +2,7 @@
 # Build a signed Debug Vutusi.app, install it to /Applications, and launch it.
 #
 # The app activates its Camera Extension on launch, and sysextd replaces the
-# installed extension only when CFBundleVersion differs (see `version` below).
+# installed extension only when its CFBundleVersion differs (see `version` below).
 #
 # The app relaunches itself after replacing the extension, so the script only waits
 # for the new version to be active.
@@ -10,6 +10,9 @@
 # The script exits after launch instead of tailing logs so it can run from a
 # non-interactive shell; it prints recent logs and the extension state, and
 # `scripts/logs.sh` tails the rest.
+#
+# VERSION sets the app version (default dev, which keeps the updater off); an older
+# release tag tries an update.
 #
 # Required environment (see .envrc.sample; .envrc is sourced when present):
 #   VUTUSI_ASC_KEY_PATH  App Store Connect API .p8 path (Admin role)
@@ -24,6 +27,7 @@ cd "$REPO_ROOT"
 source scripts/lib.sh
 
 require_asc_key
+scripts/fetch-sparkle.sh
 xcodegen_generate
 
 scripts/build-web.sh
@@ -45,7 +49,7 @@ if ! xcodebuild \
   -authenticationKeyPath "$VUTUSI_ASC_KEY_PATH" \
   -authenticationKeyID "$VUTUSI_ASC_KEY_ID" \
   -authenticationKeyIssuerID "$VUTUSI_ASC_ISSUER" \
-  CURRENT_PROJECT_VERSION="$version" MARKETING_VERSION=dev \
+  CURRENT_PROJECT_VERSION="$version" MARKETING_VERSION="${VERSION:-dev}" \
   build > "$log_file" 2>&1; then
   grep -E "error:|BUILD FAILED" "$log_file" | sort -u >&2 || tail -30 "$log_file" >&2
   exit 1

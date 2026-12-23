@@ -19,7 +19,13 @@
 	<key>CFBundleShortVersionString</key>
 	<string>$(MARKETING_VERSION)</string>
 	<key>CFBundleVersion</key>
-	<string>$(CURRENT_PROJECT_VERSION)</string>
+	<string>$(MARKETING_VERSION)</string>
+	<key>SUFeedURL</key>
+	<string>https://github.com/kataomoi-zone/vutusi/releases/latest/download/appcast.xml</string>
+	<key>SUPublicEDKey</key>
+	<string>nAusaWOAVyNu5Tp8AWaWlduaf9XZnxi58HWpw0D9r44=</string>
+	<key>SUEnableAutomaticChecks</key>
+	<true/>
 	<key>LSMinimumSystemVersion</key>
 	<string>$(MACOSX_DEPLOYMENT_TARGET)</string>
 	<key>LSUIElement</key>

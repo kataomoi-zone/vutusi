@@ -21,3 +21,6 @@
 /web/vendor/
 /web/worker.js
 /web/engine.js
+
+# Fetched by scripts/fetch-sparkle.sh
+/.sparkle/

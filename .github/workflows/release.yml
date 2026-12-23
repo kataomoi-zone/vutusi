@@ -13,6 +13,8 @@
 #   MACOS_NOTARY_KEY_P8_BASE64     App Store Connect API key (.p8), base64.
 #   MACOS_NOTARY_KEY_ID            Its key ID.
 #   MACOS_NOTARY_ISSUER            Its issuer ID.
+#   SPARKLE_EDDSA_PRIVATE_KEY      Sparkle's EdDSA private key, signing the appcast. Its
+#                                  public half is SUPublicEDKey in Resources/App/Info.plist.
 name: release
 
 on:
@@ -47,6 +49,16 @@ jobs:
           fetch-depth: 0
           fetch-tags: true
           persist-credentials: false
+
+      # Before the build, so a missing key does not cost a notarization: an app without
+      # SUPublicEDKey cannot update itself.
+      - name: Check the Sparkle keys
+        env:
+          EDDSA_KEY: ${{ secrets.SPARKLE_EDDSA_PRIVATE_KEY }}
+        run: |
+          set -euo pipefail
+          [ -n "$EDDSA_KEY" ] || { echo "SPARKLE_EDDSA_PRIVATE_KEY is not set" >&2; exit 1; }
+          /usr/libexec/PlistBuddy -c "Print :SUPublicEDKey" Resources/App/Info.plist
 
       - name: Compute CalVer version
         id: ver
@@ -116,6 +128,26 @@ jobs:
         with:
           subject-path: ${{ steps.build.outputs.dmg }}
 
+      # The app reads the feed at releases/latest/download/appcast.xml (SUFeedURL), which
+      # redirects to this release's copy once it is the latest.
+      - name: Sign the Sparkle appcast
+        id: appcast
+        env:
+          EDDSA_KEY: ${{ secrets.SPARKLE_EDDSA_PRIVATE_KEY }}
+          VERSION: ${{ steps.ver.outputs.version }}
+          DMG: ${{ steps.build.outputs.dmg }}
+        run: |
+          set -euo pipefail
+          KEY_FILE="$RUNNER_TEMP/sparkle_ed_key"
+          printf '%s' "$EDDSA_KEY" > "$KEY_FILE"
+          APPCAST="$RUNNER_TEMP/appcast.xml"
+          ./scripts/sign-appcast.sh "$DMG" build/release/Vutusi.app \
+            "https://github.com/${GITHUB_REPOSITORY}/releases/download/${VERSION}/$(basename "$DMG")" \
+            "$KEY_FILE" > "$APPCAST"
+          rm -f "$KEY_FILE"
+          cat "$APPCAST"
+          echo "path=${APPCAST}" >> "$GITHUB_OUTPUT"
+
       # The tag is created with the release, after everything above succeeded, so a
       # failed run leaves no tag behind.
       - name: Create release
@@ -123,6 +155,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ steps.ver.outputs.version }}
           DMG: ${{ steps.build.outputs.dmg }}
+          APPCAST: ${{ steps.appcast.outputs.path }}
           NOTE: ${{ inputs.note }}
         # The notes list the feat and fix commits since the last tag; the rest are left to
         # the changelog link that --generate-notes appends (there are no pull requests to
@@ -141,7 +174,7 @@ jobs:
             section "New" feat
             section "Fixes" fix
           } > "$RUNNER_TEMP/notes.md"
-          gh release create "$VERSION" "$DMG" \
+          gh release create "$VERSION" "$DMG" "$APPCAST" \
             --repo "$GITHUB_REPOSITORY" \
             --target "$GITHUB_SHA" \
             --title "$VERSION" \

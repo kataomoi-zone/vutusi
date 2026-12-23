@@ -14,6 +14,8 @@ Requires macOS 15 or later. The face, body and hand tracking runs [animovi](http
 3. From the menu bar icon, choose Add Model… and pick a `.vrm` file.
 4. Choose `Vutusi Camera` as the camera in Google Meet, Slack, or another video app, and allow camera access when macOS asks.
 
+Vutusi checks for a new release once a day and, when one is out, shows a notification and an Update to Vutusi menu item that install it. Under Updates in Settings…, check at any time or turn the daily check off. In-app updates use [Sparkle](https://sparkle-project.org) ([MIT license](web/LICENSE-Sparkle.txt)).
+
 Settings… in the menu bar opens a live preview with the tracking, framing, light and background settings. Drag in the preview to orbit the avatar, or scroll to move the camera closer or farther away. The camera follows your position by default, and Recenter in Settings or the menu bar makes your current position the new center.
 
 For iPhone face tracking, open iFacialMocap on the same local network, enter the phone’s IP address under Settings… → Tracking, and turn on **iPhone (iFacialMocap)**. The webcam still drives the body, hands, and camera follow. If the phone stops sending, the face switches back to the webcam after half a second. The connection handshake follows [VCam](https://github.com/vcamapp/app) ([MIT license](web/LICENSE-VCam.txt)).
@@ -75,7 +77,7 @@ systemextensionsctl list          # expect [activated enabled] for com.kawarimid
 
 ## Release
 
-Releases are built by the `release` workflow (Actions > release > Run workflow), which tags the commit with a date-based version and publishes the notarized disk image. Its required secrets are listed at the top of `.github/workflows/release.yml`.
+Releases are built by the `release` workflow (Actions > release > Run workflow), which tags the commit with a date-based version and publishes the notarized disk image with a signed Sparkle appcast for in-app updates. Its required secrets are listed at the top of `.github/workflows/release.yml`.
 
 To build one locally:
 
@@ -98,3 +100,5 @@ One-time setup, because Release builds sign manually (an API key cannot use clou
    |---|---|
    | `com.kawarimidoll.vutusi` | `vutusi Developer ID` |
    | `com.kawarimidoll.vutusi.CameraExtension` | `vutusi Camera Extension Developer ID` |
+
+3. The Sparkle EdDSA key pair: `.sparkle/bin/generate_keys` (after `scripts/fetch-sparkle.sh`) keeps the private key in the login keychain and prints the public key for `SUPublicEDKey` in `Resources/App/Info.plist`. For the `SPARKLE_EDDSA_PRIVATE_KEY` secret, export the private key with `.sparkle/bin/generate_keys -x <file>`.
